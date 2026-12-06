@@ -1,0 +1,15 @@
+{
+  "order": "custom1,custom2,nexai,openrouter",
+  "model_openrouter": "nvidia/nemotron-3.5-super-vl:free",
+  "url_custom1": "https://openrouter.ai/api/v1",
+  "model_custom1": "nvidia/nemotron-3.5-super-vl:free",
+  "url_custom2": "https://openrouter.ai/api/v1",
+  "model_custom2": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "stt_source": "openrouter",
+  "stt_model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+  "tts_source": "openrouter",
+  "tts_model": "fish-audio/s3-pro:free",
+  "tts_rate": "44100",
+  "img_mode": "pollinations",
+  "connectors_auto": "1"
+}
