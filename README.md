@@ -1,3 +1,5 @@
+**Website and downloads: https://santigarciax-bit.github.io/nexus-2/**
+
 # N.E.X.U.S. 2.0 — Desktop starter
 
 A cross-platform desktop starter built with **Tauri 2, React, TypeScript, and Rust**. It includes a command-center dashboard and a safe, mock-first structure for future Gemini (primary) and OpenAI (secondary) provider work.
