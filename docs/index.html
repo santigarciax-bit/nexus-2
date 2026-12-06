@@ -25,13 +25,17 @@ th,td{text-align:left;padding:12px 16px;border-bottom:1px solid #1d2230;font-siz
 code,pre{font-family:Consolas,'DM Mono',monospace;background:#0b0e16;border:1px solid #1d2230;border-radius:8px}code{padding:2px 6px;font-size:13px}pre{padding:14px;overflow:auto;font-size:13px}
 .note{color:#8d94a6;font-size:13px}footer{border-top:1px solid #1d2230;padding:26px 0;color:#6b7388;font-size:13px;text-align:center}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
+
+#cta .btn{font-size:17px;padding:15px 32px}#cta .btn small{display:block;font-weight:400;font-size:12px;opacity:.85}
+#dl-sub{margin:4px 0 14px}#dl-sub a{color:#c1aaff}
+#tbl td a{color:#c1aaff;text-decoration:none}#tbl td a:hover{text-decoration:underline}
 </style></head><body>
 <div class="wrap"><nav><b>N.E.X.U.S.</b><div><a href="#features">Features</a><a href="#download">Download</a><a href="#setup">Setup</a><a href="https://github.com/santigarciax-bit/nexus-2">GitHub</a></div></nav></div>
 <header class="hero"><div class="wrap"><svg viewBox="0 0 200 200"><defs><filter id="g" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><radialGradient id="n"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#b79cff"/><stop offset="1" stop-color="#8e60f6" stop-opacity="0"/></radialGradient></defs>
 <g transform="rotate(0 100 100)"><ellipse cx="100" cy="100" rx="88" ry="33" fill="none" stroke="#c1aaff" stroke-opacity=".85" stroke-width="2.2"/><circle r="6" fill="#6ec8ff" filter="url(#g)"><animateMotion dur="2.6s" repeatCount="indefinite" begin="-0.0s" path="M188,100 a88,33 0 1,0 -176,0 a88,33 0 1,0 176,0"/></circle></g><g transform="rotate(60 100 100)"><ellipse cx="100" cy="100" rx="88" ry="33" fill="none" stroke="#c1aaff" stroke-opacity=".85" stroke-width="2.2"/><circle r="6" fill="#6ec8ff" filter="url(#g)"><animateMotion dur="3.2s" repeatCount="indefinite" begin="-0.9s" path="M188,100 a88,33 0 1,0 -176,0 a88,33 0 1,0 176,0"/></circle></g><g transform="rotate(120 100 100)"><ellipse cx="100" cy="100" rx="88" ry="33" fill="none" stroke="#c1aaff" stroke-opacity=".85" stroke-width="2.2"/><circle r="6" fill="#6ec8ff" filter="url(#g)"><animateMotion dur="3.9s" repeatCount="indefinite" begin="-1.8s" path="M188,100 a88,33 0 1,0 -176,0 a88,33 0 1,0 176,0"/></circle></g>
 <g class="nuc"><circle cx="100" cy="100" r="30" fill="url(#n)"/><circle cx="100" cy="100" r="11" fill="#fff"/><circle cx="100" cy="100" r="6.5" fill="#8e60f6"/></g></svg>
 <h1>N.E.X.U.S.</h1><p class="sub">Your personal AI command center for the desktop. Chat, agents, voice, your own knowledge and your own accounts — all in one app.</p>
-<a class="btn" href="#download">Download for your computer</a><a class="btn alt" href="https://github.com/santigarciax-bit/nexus-2">View source</a></div></header>
+<div id="cta"><a class="btn" href="#download">Download</a></div><p id="dl-sub" class="note"></p><a class="btn alt" href="https://github.com/santigarciax-bit/nexus-2">View source</a></div></header>
 <section id="features"><div class="wrap"><h2>Everything in one place</h2><p class="lead">Built with Tauri, so it is small, fast and native on every system.</p>
 <div class="grid">
 <div class="card"><h3>Chat that never stops</h3><p>Several AI providers with automatic fallback: if one is down or rate-limited, the next answers. Free models supported.</p></div>
@@ -44,7 +48,7 @@ code,pre{font-family:Consolas,'DM Mono',monospace;background:#0b0e16;border:1px 
 <div class="card"><h3>Missions &amp; dashboard</h3><p>Track tasks and see your activity at a glance.</p></div>
 </div></div></section>
 <section id="download"><div class="wrap"><h2>Download</h2><p class="lead">Pick your system. All downloads are on the <a href="https://github.com/santigarciax-bit/nexus-2/releases/latest">latest release</a> page.</p>
-<table><tr><th>System</th><th>File to get</th></tr>
+<table id="tbl"><tr><th>System</th><th>File to get</th></tr>
 <tr><td>Windows 10/11 (x64)</td><td><code>…x64-setup.exe</code> (installer) or <code>.msi</code></td></tr>
 <tr><td>macOS — Apple Silicon (M1 and newer)</td><td><code>…aarch64.dmg</code></td></tr>
 <tr><td>macOS — Intel</td><td><code>…x64.dmg</code></td></tr>
@@ -58,4 +62,66 @@ code,pre{font-family:Consolas,'DM Mono',monospace;background:#0b0e16;border:1px 
 sudo apt install gnome-keyring speech-dispatcher   # saved keys and system voices</pre>
 <p class="note">Your keys are never uploaded anywhere except to the AI service you choose when you chat.</p></div></section>
 <footer><div class="wrap">N.E.X.U.S. 2.0 · <a href="https://github.com/santigarciax-bit/nexus-2">Source on GitHub</a></div></footer>
+<script>
+(function(){
+var REPO='santigarciax-bit/nexus-2', REL='https://github.com/'+REPO+'/releases/latest';
+var cta=document.getElementById('cta'), sub=document.getElementById('dl-sub');
+var ua=navigator.userAgent||'', plat=(navigator.userAgentData&&navigator.userAgentData.platform)||navigator.platform||'';
+var os='other';
+if(/Android|iPhone|iPad|iPod/i.test(ua)) os='mobile';
+else if(/Win/i.test(plat+ua)) os='windows';
+else if(/Mac/i.test(plat+ua)) os='mac';
+else if(/Linux|X11|CrOS/i.test(plat+ua)) os='linux';
+var NAMES={windows:'Windows',mac:'macOS',linux:'Linux'};
+var LABELS=[[/x64-setup\.exe$/,'Windows installer (x64)','Windows 10/11'],[/\.msi$/,'Windows MSI package','Windows 10/11'],
+[/aarch64\.dmg$/,'macOS disk image','macOS Apple Silicon (M1 and newer)'],[/x64\.dmg$/,'macOS disk image','macOS Intel'],
+[/amd64\.deb$/,'Debian / Ubuntu package (.deb)','Linux x86_64'],[/x86_64\.rpm$/,'Fedora / RPM package','Linux x86_64'],[/amd64\.AppImage$/,'AppImage','Linux x86_64'],
+[/arm64\.deb$/,'Debian / Raspberry Pi OS package (.deb)','Linux arm64 / Raspberry Pi OS'],[/aarch64\.rpm$/,'Fedora / RPM package','Linux arm64'],[/aarch64\.AppImage$/,'AppImage','Linux arm64']];
+function find(a,re){for(var i=0;i<a.length;i++)if(re.test(a[i].name))return a[i];return null}
+function btn(asset,label,note){return asset?'<a class="btn" href="'+asset.browser_download_url+'" download>'+label+'<small>'+note+'</small></a>':'<a class="btn" href="'+REL+'">'+label+'<small>'+note+'</small></a>'}
+function ver(r){return r&&r.tag_name?r.tag_name:''}
+function macArch(){
+  return new Promise(function(res){
+    function gl(){try{var c=document.createElement('canvas'),g=c.getContext('webgl'),e=g&&g.getExtension('WEBGL_debug_renderer_info'),r=e?g.getParameter(e.UNMASKED_RENDERER_WEBGL):'';
+      if(/Apple M\d/i.test(r))return 'arm'; if(/Intel|AMD|Radeon|NVIDIA/i.test(r))return 'x86';}catch(e){} return ''}
+    if(navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues){
+      navigator.userAgentData.getHighEntropyValues(['architecture']).then(function(h){res(h.architecture==='arm'?'arm':h.architecture==='x86'?'x86':gl())},function(){res(gl())});
+    } else res(gl());
+  });
+}
+function linuxArm(){return /aarch64|arm64|armv8/i.test(ua+plat)}
+function render(rel){
+  var assets=(rel&&rel.assets)||[], v=ver(rel), vtxt=v?' · '+v:'';
+  if(os==='windows'){
+    cta.innerHTML=btn(find(assets,/x64-setup\.exe$/),'Download for Windows','Installer for Windows 10/11'+vtxt);
+    sub.innerHTML='<a href="#download">Other downloads</a> · Also available for macOS, Linux and Raspberry Pi';
+  } else if(os==='linux'){
+    var arm=linuxArm();
+    cta.innerHTML=btn(find(assets,arm?/arm64\.deb$/:/amd64\.deb$/),'Download for Linux','.deb for '+(arm?'arm64 / Raspberry Pi OS':'x86_64 (Debian, Ubuntu)')+vtxt);
+    sub.innerHTML='Not Debian-based or other CPU? <a href="#download">See all Linux downloads</a>';
+  } else if(os==='mac'){
+    macArch().then(function(a){
+      var A=btn(find(assets,/aarch64\.dmg$/),'Download for Apple Silicon','Macs with M1, M2, M3, M4…'+vtxt);
+      var I=btn(find(assets,/x64\.dmg$/),'Download for Intel Mac','Macs before late 2020'+vtxt);
+      if(a==='arm'){cta.innerHTML=A;sub.innerHTML='Have an Intel Mac? <a href="'+((find(assets,/x64\.dmg$/)||{}).browser_download_url||REL)+'">Get the Intel version</a>'}
+      else if(a==='x86'){cta.innerHTML=I;sub.innerHTML='Have an Apple Silicon Mac? <a href="'+((find(assets,/aarch64\.dmg$/)||{}).browser_download_url||REL)+'">Get the Apple Silicon version</a>'}
+      else{cta.innerHTML=A+I;sub.textContent='Not sure? Apple menu → About This Mac. “Chip: Apple M…” means Apple Silicon; “Processor: Intel” means Intel.'}
+    });
+  } else if(os==='mobile'){
+    cta.innerHTML='<a class="btn" href="#download">See desktop downloads</a>';
+    sub.textContent='N.E.X.U.S. is a desktop app. Open this page on your Windows, Mac or Linux computer to download it.';
+  } else { cta.innerHTML='<a class="btn" href="#download">See downloads</a>'; }
+  // Rebuild the table with direct links
+  if(assets.length){
+    var rows='<tr><th>System</th><th>Download</th></tr>';
+    LABELS.forEach(function(l){var a=find(assets,l[0]); if(a) rows+='<tr><td>'+l[2]+'</td><td><a href="'+a.browser_download_url+'" download>'+l[1]+'</a> <span class="note">('+(a.size/1048576).toFixed(1)+' MB)</span></td></tr>'});
+    document.getElementById('tbl').innerHTML=rows;
+  }
+}
+var cached=null; try{cached=JSON.parse(sessionStorage.getItem('nx-rel')||'null')}catch(e){}
+if(cached){render(cached)}else{render(null)}
+fetch('https://api.github.com/repos/'+REPO+'/releases/latest',{headers:{Accept:'application/vnd.github+json'}})
+ .then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(rel){try{sessionStorage.setItem('nx-rel',JSON.stringify(rel))}catch(e){} render(rel)}).catch(function(){});
+})();
+</script>
 </body></html>
