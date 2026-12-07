@@ -9,6 +9,7 @@ import Plugins from './Plugins';
 import VoiceMode from './VoiceMode';
 import Missions from './Missions';
 import Settings from './Settings';
+import UpdateBanner from './UpdateBanner';
 
 const nav = [['Command center', LayoutDashboard], ['Conversations', MessageSquare], ['Missions', ListTodo], ['Agents', Bot], ['Knowledge base', Database], ['Voice', AudioLines], ['Images', ImageIcon], ['Plug-ins', Blocks], ['Settings', Settings2]] as const;
 type Page = typeof nav[number][0];
@@ -42,6 +43,7 @@ export default function App() {
     <nav>{nav.map(([name, Icon]) => <button key={name} onClick={() => setPage(name)} className={'nav-item ' + (page === name ? 'selected' : '')}><Icon size={17} />{name}{name === 'Missions' && !!stats?.missions_open && <span className="nav-count">{stats.missions_open}</span>}</button>)}</nav>
     <div className="side-bottom"><div className="secure-note"><ShieldCheck size={16} /><div><b>Private by design</b><small>Keys live in Windows Credential Manager</small></div></div></div>
   </aside><main className="main">
+    <UpdateBanner />
     <header className="topbar"><div className="crumb"><span>Workspace</span><span className="slash">/</span><b>{page}</b></div>
       <div className="top-actions"><div className="system-pill"><i />{connected.length ? connected.length + ' provider' + (connected.length > 1 ? 's' : '') + ' connected' : 'No providers connected'}</div></div></header>
     <div className="content">

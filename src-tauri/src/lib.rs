@@ -8,6 +8,7 @@ use tauri::{Manager, State};
 
 mod basic;
 mod connectors;
+mod updates;
 
 const SERVICE: &str = "nexus-2-desktop";
 const PROVIDERS: [&str; 4] = ["nexai", "openrouter", "custom1", "custom2"];
@@ -1382,6 +1383,7 @@ fn get_stats(state: State<AppState>) -> Stats {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -1478,6 +1480,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             basic::basic_status,
+            updates::update_check,
+            updates::update_install,
             basic::basic_sign_in,
             key_status,
             connectors::connector_status,

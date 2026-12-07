@@ -81,3 +81,7 @@
 .mode-pick b{font-size:14px}.mode-pick small{font-size:11px;color:#8d94a6}
 .mode-pick button.on{border-color:#7a55f0;background:#17132b}
 .mode-tag{font-size:11px;color:#c1aaff;padding:0 6px}
+
+.update-banner{position:fixed;right:18px;bottom:18px;z-index:50;display:flex;align-items:center;gap:14px;background:#17132b;border:1px solid #7a55f0;border-radius:12px;padding:12px 16px;box-shadow:0 10px 30px #0008}
+.update-banner b{display:block;font-size:13px}.update-banner small{display:block;font-size:11px;color:#a9b0c4;margin-top:2px;max-width:280px}
+.update-later{background:none;border:0;color:#8d94a6;font-size:11px;cursor:pointer}

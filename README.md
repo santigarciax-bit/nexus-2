@@ -71,3 +71,7 @@ macOS shows "damaged and can't be opened" for apps that aren't notarized by Appl
 ## Basic and Advanced modes
 
 **Basic** (Settings → Basic) needs no API keys: sign in once and the app relays each question to https://project-nexus-ai.base44.app in a hidden window and brings the answer back. Connectors and speech recognition are not available in this mode. **Advanced** uses your own API keys with automatic fallback.
+
+## Releasing an update
+
+Bump the version in `tauri.conf.json`, `Cargo.toml` and `package.json`, push a `v*` tag, and publish the draft release. Installed apps (v0.1.3 and later) then offer "Update now". Updates are signed with the private key in `~/.tauri/nexus-2.key` (also stored as the `TAURI_SIGNING_PRIVATE_KEY` repo secret) — back that file up; without it existing installs can no longer be updated.
