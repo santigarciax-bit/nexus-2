@@ -1,0 +1,27 @@
+# Changelog
+
+Add a section here for every release. The release workflow copies it to the GitHub release, and the website shows it under "What's new".
+
+## v0.1.3 — 2026-12-07
+
+### New
+- **Basic mode:** chat with no API keys. Sign in once under Settings → Basic.
+- **Advanced mode:** your own API keys and models, as before.
+- **Automatic updates:** the app now tells you when a new version is out and installs it with one click.
+
+### Changed
+- Connectors now show "Coming soon", with token setup under "Advanced setup".
+
+## v0.1.1 — 2026-12-06
+
+### Fixed
+- macOS builds are now ad-hoc signed, to help with the "app is damaged" message.
+
+## v0.1.0 — 2026-12-06
+
+### First release
+- Chat with several AI providers and automatic fallback.
+- Agents, knowledge base, missions and image generation.
+- Hands-free voice conversation with voice personalities.
+- Plug-ins, and read-only connectors for GitHub, Google, Notion, Linear and Slack.
+- Installers for Windows, macOS, Linux and Raspberry Pi OS, with an animated atom splash screen.

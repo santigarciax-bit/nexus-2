@@ -29,8 +29,13 @@ code,pre{font-family:Consolas,'DM Mono',monospace;background:#0b0e16;border:1px 
 #cta .btn{font-size:17px;padding:15px 32px}#cta .btn small{display:block;font-weight:400;font-size:12px;opacity:.85}
 #dl-sub{margin:4px 0 14px}#dl-sub a{color:#c1aaff}
 #tbl td a{color:#c1aaff;text-decoration:none}#tbl td a:hover{text-decoration:underline}
+
+.rel{background:#0e121b;border:1px solid #1d2230;border-radius:14px;padding:18px 22px;margin-bottom:12px}
+.rel header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}.rel h3{margin:0;font-size:19px}.rel time{color:#8d94a6;font-size:13px}
+.rel .tag{font-size:11px;background:#17132b;border:1px solid #7a55f0;color:#d9ceff;border-radius:999px;padding:2px 9px}
+.rel h4{margin:14px 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:1px;color:#8d94a6}.rel ul{margin:4px 0;padding-left:20px;font-size:14px}.rel p{font-size:14px;margin:8px 0}
 </style></head><body>
-<div class="wrap"><nav><b>N.E.X.U.S.</b><div><a href="#features">Features</a><a href="#download">Download</a><a href="#setup">Setup</a><a href="https://github.com/santigarciax-bit/nexus-2">GitHub</a></div></nav></div>
+<div class="wrap"><nav><b>N.E.X.U.S.</b><div><a href="#features">Features</a><a href="#download">Download</a><a href="#updates">What's new</a><a href="#setup">Setup</a><a href="https://github.com/santigarciax-bit/nexus-2">GitHub</a></div></nav></div>
 <header class="hero"><div class="wrap"><svg viewBox="0 0 200 200"><defs><filter id="g" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><radialGradient id="n"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#b79cff"/><stop offset="1" stop-color="#8e60f6" stop-opacity="0"/></radialGradient></defs>
 <g transform="rotate(0 100 100)"><ellipse cx="100" cy="100" rx="88" ry="33" fill="none" stroke="#c1aaff" stroke-opacity=".85" stroke-width="2.2"/><circle r="6" fill="#6ec8ff" filter="url(#g)"><animateMotion dur="2.6s" repeatCount="indefinite" begin="-0.0s" path="M188,100 a88,33 0 1,0 -176,0 a88,33 0 1,0 176,0"/></circle></g><g transform="rotate(60 100 100)"><ellipse cx="100" cy="100" rx="88" ry="33" fill="none" stroke="#c1aaff" stroke-opacity=".85" stroke-width="2.2"/><circle r="6" fill="#6ec8ff" filter="url(#g)"><animateMotion dur="3.2s" repeatCount="indefinite" begin="-0.9s" path="M188,100 a88,33 0 1,0 -176,0 a88,33 0 1,0 176,0"/></circle></g><g transform="rotate(120 100 100)"><ellipse cx="100" cy="100" rx="88" ry="33" fill="none" stroke="#c1aaff" stroke-opacity=".85" stroke-width="2.2"/><circle r="6" fill="#6ec8ff" filter="url(#g)"><animateMotion dur="3.9s" repeatCount="indefinite" begin="-1.8s" path="M188,100 a88,33 0 1,0 -176,0 a88,33 0 1,0 176,0"/></circle></g>
 <g class="nuc"><circle cx="100" cy="100" r="30" fill="url(#n)"/><circle cx="100" cy="100" r="11" fill="#fff"/><circle cx="100" cy="100" r="6.5" fill="#8e60f6"/></g></svg>
@@ -61,6 +66,8 @@ code,pre{font-family:Consolas,'DM Mono',monospace;background:#0b0e16;border:1px 
 <p><b>Linux / Raspberry Pi:</b></p><pre>sudo apt install ./nexus-2-0_*_arm64.deb   # or _amd64.deb
 sudo apt install gnome-keyring speech-dispatcher   # saved keys and system voices</pre>
 <p class="note">In Basic mode your messages go to the Nexus website. In Advanced mode they go to the AI service you choose.</p></div></section>
+<section id="updates"><div class="wrap"><h2>What's new</h2><p class="lead">Every update and the features it brought.</p>
+<div id="log"><p class="note">See the <a href="https://github.com/santigarciax-bit/nexus-2/releases">release history</a>.</p></div></div></section>
 <footer><div class="wrap">N.E.X.U.S. 2.0 · <a href="https://github.com/santigarciax-bit/nexus-2">Source on GitHub</a></div></footer>
 <script>
 (function(){
@@ -122,6 +129,33 @@ var cached=null; try{cached=JSON.parse(sessionStorage.getItem('nx-rel')||'null')
 if(cached){render(cached)}else{render(null)}
 fetch('https://api.github.com/repos/'+REPO+'/releases/latest',{headers:{Accept:'application/vnd.github+json'}})
  .then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(rel){try{sessionStorage.setItem('nx-rel',JSON.stringify(rel))}catch(e){} render(rel)}).catch(function(){});
+})();
+</script>
+<script>
+// "What's new": built from the notes of every published GitHub release.
+(function(){
+var box=document.getElementById('log');
+function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+function inline(s){return esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>')}
+function notes(md){
+  var out='', list=false;
+  (md||'').split(/\r?\n/).forEach(function(l){
+    var item=l.match(/^\s*[-*]\s+(.*)/), head=l.match(/^#{1,6}\s+(.*)/);
+    if(item){if(!list){out+='<ul>';list=true} out+='<li>'+inline(item[1])+'</li>'; return}
+    if(list){out+='</ul>';list=false}
+    if(head) out+='<h4>'+inline(head[1])+'</h4>'; else if(l.trim()) out+='<p>'+inline(l.trim())+'</p>';
+  });
+  return out+(list?'</ul>':'') || '<p class="note">No notes for this version.</p>';
+}
+fetch('https://api.github.com/repos/santigarciax-bit/nexus-2/releases?per_page=30',{headers:{Accept:'application/vnd.github+json'}})
+ .then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(list){
+   var pub=list.filter(function(r){return !r.draft&&!r.prerelease});
+   if(!pub.length)return;
+   box.innerHTML=pub.map(function(r,i){
+     var d=new Date(r.published_at).toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'});
+     return '<article class="rel"><header><h3>'+esc(r.tag_name)+'</h3><time>'+esc(d)+'</time>'+(i===0?'<span class="tag">Latest</span>':'')+'</header>'+notes(r.body)+'</article>';
+   }).join('');
+ }).catch(function(){});
 })();
 </script>
 </body></html>

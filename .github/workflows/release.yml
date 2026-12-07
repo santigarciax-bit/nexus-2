@@ -50,6 +50,16 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
             libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev pkg-config patchelf
       - run: npm ci
+      - name: Release notes from CHANGELOG.md
+        id: notes
+        shell: bash
+        run: |
+          {
+            echo 'body<<NOTES_END'
+            awk -v v="## $GITHUB_REF_NAME" '{sub(/
+$/,"")} /^## /{f=($0==v || index($0, v " ")==1); next} f' CHANGELOG.md
+            echo 'NOTES_END'
+          } >> "$GITHUB_OUTPUT"
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -60,6 +70,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'N.E.X.U.S. 2.0 ${{ github.ref_name }}'
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
