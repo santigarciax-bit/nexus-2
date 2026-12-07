@@ -56,11 +56,11 @@ code,pre{font-family:Consolas,'DM Mono',monospace;background:#0b0e16;border:1px 
 <tr><td>Linux arm64 / Raspberry Pi OS (64-bit)</td><td><code>…arm64.deb</code> or <code>.AppImage</code></td></tr></table>
 <p style="margin-top:18px"><a class="btn" href="https://github.com/santigarciax-bit/nexus-2/releases/latest">Open the releases page</a></p>
 <p class="note"><b>macOS says “damaged”?</b> It isn't — the app just isn't notarized by Apple. Drag it to Applications, run <code>xattr -cr "/Applications/N.E.X.U.S. 2.0.app"</code> in Terminal, then open it (or right-click → Open).</p><p class="note">The apps are not code-signed yet. Windows may show SmartScreen: choose “More info → Run anyway”. On macOS, right-click the app and choose Open the first time. 32-bit Raspberry Pi OS is not supported.</p></div></section>
-<section id="setup"><div class="wrap"><h2>Get started in a minute</h2><p class="lead">N.E.X.U.S. needs at least one AI service. A free one is fine.</p>
-<ol><li>Install and open the app.</li><li>Go to <b>Settings → OpenRouter</b>, paste a free key from <a href="https://openrouter.ai/keys">openrouter.ai/keys</a>, and keep a model ending in <code>:free</code>.</li><li>Open <b>Conversations</b> and say hello. For voice, open <b>Voice</b> and tap the orb.</li></ol>
+<section id="setup"><div class="wrap"><h2>Get started in a minute</h2><p class="lead">Two ways to use it. Start with Basic; no keys needed.</p>
+<ol><li>Install and open the app.</li><li><b>Basic:</b> go to <b>Settings → Basic</b>, press <b>Sign in</b> and log in (or create an account). Your questions are answered through <a href="https://project-nexus-ai.base44.app">project-nexus-ai.base44.app</a>.</li><li><b>Advanced:</b> prefer your own models? Choose <b>Settings → Advanced</b> and add an API key, for example a free one from <a href="https://openrouter.ai/keys">openrouter.ai/keys</a>.</li></ol>
 <p><b>Linux / Raspberry Pi:</b></p><pre>sudo apt install ./nexus-2-0_*_arm64.deb   # or _amd64.deb
 sudo apt install gnome-keyring speech-dispatcher   # saved keys and system voices</pre>
-<p class="note">Your keys are never uploaded anywhere except to the AI service you choose when you chat.</p></div></section>
+<p class="note">In Basic mode your messages go to the Nexus website. In Advanced mode they go to the AI service you choose.</p></div></section>
 <footer><div class="wrap">N.E.X.U.S. 2.0 · <a href="https://github.com/santigarciax-bit/nexus-2">Source on GitHub</a></div></footer>
 <script>
 (function(){

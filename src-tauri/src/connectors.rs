@@ -6,6 +6,7 @@
 use super::{err, get_key, read_setting, AppState, CmdResult, SERVICE};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, engine::general_purpose::STANDARD as B64, Engine};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use serde_json::{json, Value};
 use std::{
     collections::hash_map::RandomState,
@@ -81,6 +82,7 @@ pub struct ConnectorInfo {
     kind: &'static str,
     help: &'static str,
     connected: bool,
+    one_click: bool,
     tools: Vec<&'static str>,
 }
 
@@ -95,6 +97,7 @@ pub fn connector_status() -> Vec<ConnectorInfo> {
             kind: s.kind,
             help: s.help,
             connected: is_connected(s.id),
+            one_click: s.id == "github" && github_app().is_some(),
             tools: TOOLS.iter().filter(|t| t.conn == s.id).map(|t| t.name).collect(),
         })
         .collect()
@@ -172,6 +175,48 @@ fn open_browser(url: &str) -> CmdResult<()> {
     cmd.spawn().map(|_| ()).map_err(|e| format!("Could not open the browser: {e}"))
 }
 
+/// Waits (up to 4 minutes) for the browser to come back to our local port with the sign-in code.
+async fn wait_for_code(listener: TcpListener, want: String) -> CmdResult<String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        let start = Instant::now();
+        loop {
+            if start.elapsed() > Duration::from_secs(240) {
+                return Err("Timed out waiting for the sign-in".into());
+            }
+            match listener.accept() {
+                Ok((mut s, _)) => {
+                    let _ = s.set_nonblocking(false);
+                    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+                    let mut buf = [0u8; 4096];
+                    let n = s.read(&mut buf).unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let line = req.lines().next().unwrap_or("");
+                    let target = line.split_whitespace().nth(1).unwrap_or("");
+                    let parsed = reqwest::Url::parse(&format!("http://127.0.0.1{target}")).ok();
+                    let get = |k: &str| parsed.as_ref().and_then(|u| u.query_pairs().find(|(a, _)| a == k).map(|(_, v)| v.to_string()));
+                    let (ok, msg) = match (get("code"), get("state"), get("error")) {
+                        (Some(c), Some(sv), _) if sv == want => (Some(c), "Connected. You can close this tab and return to N.E.X.U.S.".to_string()),
+                        (_, _, Some(e)) => (None, format!("Sign-in said: {e}")),
+                        _ => (None, "Ignored an unrelated request.".to_string()),
+                    };
+                    let body = format!("<html><body style='font-family:sans-serif;background:#0b0e16;color:#e7e9f1;padding:40px'><h2>N.E.X.U.S.</h2><p>{msg}</p></body></html>");
+                    let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).as_bytes());
+                    if let Some(c) = ok {
+                        return Ok(c);
+                    }
+                    if let Some(e) = get("error") {
+                        return Err(format!("Sign-in failed: {e}"));
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(250)),
+                Err(e) => return Err(err(e)),
+            }
+        }
+    })
+    .await
+    .map_err(err)?
+}
+
 /// One sign-in for Gmail, Calendar and Drive (read-only scopes). Opens the system browser and
 /// waits for Google to redirect back to a short-lived local port.
 #[tauri::command]
@@ -201,45 +246,7 @@ pub async fn google_connect(state: State<'_, AppState>) -> CmdResult<()> {
     .map_err(err)?;
     open_browser(url.as_str())?;
 
-    let want = st.clone();
-    let code = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
-        let start = Instant::now();
-        loop {
-            if start.elapsed() > Duration::from_secs(240) {
-                return Err("Timed out waiting for Google sign-in".into());
-            }
-            match listener.accept() {
-                Ok((mut s, _)) => {
-                    let _ = s.set_nonblocking(false);
-                    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
-                    let mut buf = [0u8; 4096];
-                    let n = s.read(&mut buf).unwrap_or(0);
-                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
-                    let line = req.lines().next().unwrap_or("");
-                    let target = line.split_whitespace().nth(1).unwrap_or("");
-                    let parsed = reqwest::Url::parse(&format!("http://127.0.0.1{target}")).ok();
-                    let get = |k: &str| parsed.as_ref().and_then(|u| u.query_pairs().find(|(a, _)| a == k).map(|(_, v)| v.to_string()));
-                    let (ok, msg) = match (get("code"), get("state"), get("error")) {
-                        (Some(c), Some(sv), _) if sv == want => (Some(c), "Connected. You can close this tab and return to N.E.X.U.S.".to_string()),
-                        (_, _, Some(e)) => (None, format!("Google said: {e}")),
-                        _ => (None, "Ignored an unrelated request.".to_string()),
-                    };
-                    let body = format!("<html><body style='font-family:sans-serif;background:#0b0e16;color:#e7e9f1;padding:40px'><h2>N.E.X.U.S.</h2><p>{msg}</p></body></html>");
-                    let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).as_bytes());
-                    if let Some(c) = ok {
-                        return Ok(c);
-                    }
-                    if let Some(e) = get("error") {
-                        return Err(format!("Google sign-in failed: {e}"));
-                    }
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(250)),
-                Err(e) => return Err(err(e)),
-            }
-        }
-    })
-    .await
-    .map_err(err)??;
+    let code = wait_for_code(listener, st).await?;
 
     let resp = state
         .http
@@ -262,6 +269,54 @@ pub async fn google_connect(state: State<'_, AppState>) -> CmdResult<()> {
     }
     let refresh = body["refresh_token"].as_str().ok_or("Google did not return a refresh token — remove the app's access at myaccount.google.com/permissions and try again")?;
     set_secret("conn_google", refresh)
+}
+
+// The app's own GitHub OAuth registration, supplied at build time (never committed).
+const GH_CLIENT_ID: Option<&str> = option_env!("NEXUS_GITHUB_CLIENT_ID");
+const GH_CLIENT_SECRET: Option<&str> = option_env!("NEXUS_GITHUB_CLIENT_SECRET");
+
+fn github_app() -> Option<(&'static str, &'static str)> {
+    match (GH_CLIENT_ID, GH_CLIENT_SECRET) {
+        (Some(i), Some(s)) if !i.is_empty() && !s.is_empty() => Some((i, s)),
+        _ => None,
+    }
+}
+
+/// "Sign in with GitHub": opens github.com in the browser; the user just clicks Authorize.
+#[tauri::command]
+pub async fn github_connect(state: State<'_, AppState>) -> CmdResult<()> {
+    let (client_id, secret) = github_app().ok_or("GitHub sign-in isn't set up in this build yet")?;
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(err)?;
+    listener.set_nonblocking(true).map_err(err)?;
+    let redirect = format!("http://127.0.0.1:{}/callback", listener.local_addr().map_err(err)?.port());
+    let st = rand_hex();
+    let verifier = format!("{}{}", rand_hex(), rand_hex());
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    let url = reqwest::Url::parse_with_params(
+        "https://github.com/login/oauth/authorize",
+        &[
+            ("client_id", client_id),
+            ("redirect_uri", redirect.as_str()),
+            // GitHub has no read-only scope for private repositories; the app only ever reads.
+            ("scope", "repo read:user notifications"),
+            ("state", st.as_str()),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
+        ],
+    )
+    .map_err(err)?;
+    open_browser(url.as_str())?;
+    let code = wait_for_code(listener, st).await?;
+    let v = json_of(state.http.post("https://github.com/login/oauth/access_token").header("Accept", "application/json").form(&[
+        ("client_id", client_id),
+        ("client_secret", secret),
+        ("code", code.as_str()),
+        ("redirect_uri", redirect.as_str()),
+        ("code_verifier", verifier.as_str()),
+    ]))
+    .await?;
+    let token = v["access_token"].as_str().ok_or_else(|| format!("GitHub rejected the sign-in: {}", v["error_description"].as_str().unwrap_or("unknown error")))?;
+    set_secret("conn_github", token)
 }
 
 // ---------- prompt + loop helpers used by send_message ----------

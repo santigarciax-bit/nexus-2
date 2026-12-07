@@ -17,6 +17,8 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
   const [msgs, setMsgs] = useState<Message[]>([]);
   const [text, setText] = useState('');
   const [provider, setProvider] = useState('auto');
+  const [basic, setBasic] = useState(false);
+  useEffect(() => { api.getSettings().then(s => setBasic(s.mode === 'basic')).catch(() => {}); }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const endRef = useRef<HTMLDivElement>(null);
@@ -119,10 +121,10 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
         {plugins.filter(p => p.enabled && p.command.startsWith(text.slice(1).toLowerCase())).map(p => <button key={p.id} type="button" onClick={() => setText('/' + p.command + ' ')} title={p.description}>/{p.command}</button>)}
       </div>}
       <form className="prompt-box chat-input" onSubmit={send}>
-        <select value={provider} onChange={e => setProvider(e.target.value)} aria-label="Provider">
+        {basic ? <span className="mode-tag" title="Change in Settings">Basic</span> : <select value={provider} onChange={e => setProvider(e.target.value)} aria-label="Provider">
           <option value="auto">Auto (fallback)</option>
           {PROVIDERS.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
+        </select>}
         <input value={text} onChange={e => setText(e.target.value)} placeholder={recording ? 'Listening… click the mic to stop' : transcribing ? 'Transcribing…' : 'Ask anything, or type / for plug-ins…'} autoFocus />
         <button type="button" className={'mic' + (recording ? ' rec' : '')} aria-label={recording ? 'Stop dictation' : 'Start dictation'} title="Dictate (uses the speech service in Settings → Voice)" disabled={busy || transcribing} onClick={toggleMic}>{recording ? <Square size={14} /> : <Mic size={16} />}</button>
         <button aria-label="Send" disabled={busy}><Send size={16} /></button>

@@ -6,12 +6,14 @@ use std::{collections::HashMap, sync::Mutex, time::Duration};
 use sysinfo::{Disks, System};
 use tauri::{Manager, State};
 
+mod basic;
 mod connectors;
 
 const SERVICE: &str = "nexus-2-desktop";
 const PROVIDERS: [&str; 4] = ["nexai", "openrouter", "custom1", "custom2"];
 const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1";
-const KNOWN_SETTINGS: [&str; 18] = [
+const KNOWN_SETTINGS: [&str; 19] = [
+    "mode",
     "connectors_auto", "google_client_id",
     "tts_rate", "tts_source", "tts_model", "tts_voice", "model_openrouter", "order", "cloud_url", "img_mode", "img_url", "img_model", "stt_source", "stt_model",
     "url_custom1", "model_custom1", "url_custom2", "model_custom2",
@@ -174,10 +176,22 @@ fn read_setting(db: &Connection, key: &str) -> String {
 #[tauri::command]
 fn get_settings(state: State<AppState>) -> HashMap<String, String> {
     let db = state.db.lock().unwrap();
-    KNOWN_SETTINGS
+    let mut m: HashMap<String, String> = KNOWN_SETTINGS
         .iter()
         .map(|k| (k.to_string(), read_setting(&db, k)))
-        .collect()
+        .collect();
+    m.insert("mode".into(), current_mode(&db));
+    m
+}
+
+/// "basic" (through the Nexus website) or "advanced" (own API keys). Until the user picks one,
+/// people who already have a provider set up stay in advanced.
+fn current_mode(db: &Connection) -> String {
+    match read_setting(db, "mode").as_str() {
+        m @ ("basic" | "advanced") => m.to_string(),
+        _ if PROVIDERS.iter().any(|p| get_key(p).is_some()) => "advanced".into(),
+        _ => "basic".into(),
+    }
 }
 
 #[tauri::command]
@@ -214,6 +228,9 @@ fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<
     }
     if key == "tts_source" && value != "windows" && value != "openrouter" {
         return Err("Invalid voice source".into());
+    }
+    if key == "mode" && value != "basic" && value != "advanced" {
+        return Err("Invalid mode".into());
     }
     if key == "img_mode" && value != "pollinations" && value != "compat" {
         return Err("Invalid image mode".into());
@@ -491,8 +508,24 @@ struct ChatReply {
     message: Message,
 }
 
+fn save_reply(state: &State<'_, AppState>, conv: i64, text: &str, provider: &str) -> CmdResult<ChatReply> {
+    let db = state.db.lock().unwrap();
+    db.execute(
+        "INSERT INTO messages(conversation_id,role,content,provider) VALUES(?1,'assistant',?2,?3)",
+        params![conv, text, provider],
+    )
+    .map_err(err)?;
+    let id = db.last_insert_rowid();
+    let message = load_messages(&db, conv)?
+        .into_iter()
+        .find(|m| m.id == id)
+        .ok_or("message missing")?;
+    Ok(ChatReply { conversation_id: conv, message })
+}
+
 #[tauri::command]
 async fn send_message(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     conversation_id: Option<i64>,
     content: String,
@@ -594,6 +627,30 @@ The user is talking to you by voice and your reply will be read aloud. Answer in
         (conv, history, order, models, system, provider)
     };
 
+    // Basic mode: relay through the website instead of calling a provider.
+    let basic_prefix = {
+        let db = state.db.lock().unwrap();
+        (current_mode(&db) == "basic").then(|| {
+            let mut prefix = String::new();
+            // `system` starts with the default prompt; anything else (agent, notes, voice) is worth passing on.
+            let extra = system.strip_prefix(SYSTEM_PROMPT).unwrap_or(&system).split("\n\nTOOLS (read-only").next().unwrap_or("").trim();
+            if !extra.is_empty() {
+                prefix.push_str(&format!("[Instructions for this chat: {extra}]"));
+            }
+            if history.len() > 1 {
+                let earlier: Vec<String> = history[..history.len() - 1].iter().rev().take(6).rev()
+                    .map(|(r, c)| format!("{}: {}", if r == "user" { "Me" } else { "You" }, c.chars().take(400).collect::<String>()))
+                    .collect();
+                prefix.push_str(&format!("\n\n[Earlier in this chat:\n{}]", earlier.join("\n")));
+            }
+            prefix
+        })
+    };
+    if let Some(prefix) = basic_prefix {
+        let text = basic::ask(&app, conv, &prefix, &content).await?;
+        return save_reply(&state, conv, &text, "basic");
+    }
+
     let candidates: Vec<String> = if provider == "auto" {
         let mut v: Vec<String> = order
             .split(',')
@@ -626,20 +683,7 @@ The user is talking to you by voice and your reply will be read aloud. Answer in
             }
         };
         match call_with_tools(&state.http, &p, &models[&p], &key, &system, &history, &client_id, voice.unwrap_or(false)).await {
-            Ok(text) => {
-                let db = state.db.lock().unwrap();
-                db.execute(
-                    "INSERT INTO messages(conversation_id,role,content,provider) VALUES(?1,'assistant',?2,?3)",
-                    params![conv, text, p],
-                )
-                .map_err(err)?;
-                let id = db.last_insert_rowid();
-                let message = load_messages(&db, conv)?
-                    .into_iter()
-                    .find(|m| m.id == id)
-                    .ok_or("message missing")?;
-                return Ok(ChatReply { conversation_id: conv, message });
-            }
+            Ok(text) => return save_reply(&state, conv, &text, &p),
             Err(e) => errors.push(format!("{p}: {e}")),
         }
     }
@@ -1411,6 +1455,7 @@ pub fn run() {
             let mut sys = System::new();
             sys.refresh_cpu_usage();
             seed_defaults(&db);
+            app.manage(basic::Relay::default());
             app.manage(AppState {
                 db: Mutex::new(db),
                 sys: Mutex::new(sys),
@@ -1420,13 +1465,26 @@ pub fn run() {
             allow_media(app);
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == basic::LABEL {
+                    // Keep the signed-in website alive in the background.
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else {
+                    window.app_handle().exit(0);
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            basic::basic_status,
+            basic::basic_sign_in,
             key_status,
             connectors::connector_status,
             connectors::connector_set_token,
             connectors::connector_disconnect,
             connectors::google_save_client,
-            connectors::google_connect,
+            connectors::google_connect, connectors::github_connect,
             set_key,
             cloud_connect,
             delete_key,

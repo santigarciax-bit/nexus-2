@@ -53,6 +53,8 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEXUS_GITHUB_CLIENT_ID: ${{ secrets.NEXUS_GITHUB_CLIENT_ID }}
+          NEXUS_GITHUB_CLIENT_SECRET: ${{ secrets.NEXUS_GITHUB_CLIENT_SECRET }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'N.E.X.U.S. 2.0 ${{ github.ref_name }}'

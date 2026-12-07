@@ -14,6 +14,14 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
   const order = [...saved, ...PROVIDERS.map(p => p.id).filter(id => !saved.includes(id))];
   const [cloudUrl, setCloudUrl] = useState<string | null>(null);
   const url = cloudUrl ?? settings.cloud_url ?? '';
+  const mode = settings.mode;
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [signing, setSigning] = useState(false);
+  useEffect(() => { if (mode === 'basic') api.basicStatus().then(setSignedIn).catch(() => setSignedIn(false)); }, [mode]);
+  const signIn = () => {
+    setSigning(true); setNote('');
+    api.basicSignIn().then(() => { setSignedIn(true); setNote('Signed in. Basic mode is ready.'); }).catch(e => setNote(errText(e))).finally(() => setSigning(false));
+  };
   const move = (id: ProviderId, d: number) => {
     const o = [...order]; const i = o.indexOf(id); const j = i + d;
     if (j < 0 || j >= o.length) return;
@@ -23,6 +31,18 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
 
   return <div className="page">
     <h1 className="page-title">Settings</h1>
+    <div className="mode-pick">
+      {([['basic', 'Basic', 'No keys. Just sign in and chat.'], ['advanced', 'Advanced', 'Use your own API keys and models.']] as const).map(([id, name, hint]) =>
+        <button key={id} className={mode === id ? 'on' : ''} onClick={() => mode !== id && run(api.setSetting('mode', id), `${name} mode on.`)}><b>{name}</b><small>{hint}</small></button>)}
+    </div>
+    {mode === 'basic' && <section className="panel list-panel">
+      <div className="panel-heading"><div><h3>Basic mode</h3><p>Your questions are sent to project-nexus-ai.base44.app and its answers come back here. Sign in once; no API keys needed. Connectors and speech recognition need Advanced mode.</p></div></div>
+      <div className="provider-row"><b>Nexus account</b>
+        <span className={signedIn ? 'green' : 'muted'}>{signedIn === null ? 'Checking…' : signedIn ? '● Signed in' : 'Not signed in'}</span>
+        <button className="button-secondary" disabled={signing} onClick={signIn}>{signing ? 'Finish in the sign-in window…' : signedIn ? 'Open sign-in window' : 'Sign in'}</button>
+      </div>
+    </section>}
+    {mode === 'advanced' && <>
     <section className="panel list-panel">
       <div className="panel-heading"><div><h3>NexAi Cloud</h3><p>Your own hosted service (agent memory, reminders, its own AI key). Enter its URL, then connect this device — no API key needed here.</p></div></div>
       <div className="provider-row"><b>NexAi Cloud</b>
@@ -99,6 +119,7 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
         <button className="button-secondary" disabled={i === 0} onClick={() => move(id, -1)}>↑</button>
         <button className="button-secondary" disabled={i === order.length - 1} onClick={() => move(id, 1)}>↓</button></div>)}
     </section>
+    </>}
     {note && <div className="demo-note">{note}</div>}
   </div>;
 }

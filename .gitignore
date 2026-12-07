@@ -7,3 +7,4 @@ src-tauri/target
 
 src-tauri/defaults.local.json
 tsconfig.tsbuildinfo
+src-tauri/oauth.local.json

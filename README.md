@@ -67,3 +67,7 @@ Windows (NSIS and MSI) and the macOS DMG show the atom artwork; Linux packages h
 ### macOS: "app is damaged"
 
 macOS shows "damaged and can't be opened" for apps that aren't notarized by Apple. Fix: drag the app to Applications, then run `xattr -cr "/Applications/N.E.X.U.S. 2.0.app"` in Terminal and open it again (or right-click the app, then Open). Builds from v0.1.1 are ad-hoc signed; full removal of the warning needs an Apple Developer ID and notarization.
+
+## Basic and Advanced modes
+
+**Basic** (Settings → Basic) needs no API keys: sign in once and the app relays each question to https://project-nexus-ai.base44.app in a hidden window and brings the answer back. Connectors and speech recognition are not available in this mode. **Advanced** uses your own API keys with automatic fallback.

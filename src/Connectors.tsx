@@ -44,8 +44,11 @@ export default function Connectors() {
             <div className="pl-body"><b>{c.name}</b><small>{c.description}</small><em>{c.connected ? '● Connected' : EXAMPLE[c.id]}</em></div>
             {c.connected
               ? <button className="button-secondary" disabled={busy} onClick={() => run(api.disconnectConnector(c.id), `${c.name} disconnected.`)}>Disconnect</button>
-              : <button className="button-secondary" onClick={() => setOpen(open === c.id ? null : c.id)}>Connect</button>}
+              : c.one_click
+                ? <button className="conn-signin" disabled={busy} onClick={() => run(api.githubConnect(), `${c.name} connected.`)}>{busy ? 'Finish in your browser…' : `Sign in with ${c.name}`}</button>
+                : <span className="conn-soon">Coming soon</span>}
           </div>
+          {!c.connected && <button className="conn-adv" onClick={() => setOpen(open === c.id ? null : c.id)}>{open === c.id ? 'Hide advanced setup' : 'Advanced setup (for developers)'}</button>}
           {open === c.id && !c.connected && (c.kind === 'token'
             ? <form className="conn-form" onSubmit={e => { e.preventDefault(); run(api.setConnectorToken(c.id, token), `${c.name} connected.`); }}>
               <small>{c.help}</small>
@@ -63,6 +66,6 @@ export default function Connectors() {
         </div>;
       })}
     </div>
-    <p className="muted">Your tokens are kept in Windows Credential Manager, never shown in the app and never given to the AI. Anything the AI reads from these services is sent to the AI provider that answers your chat, so only connect accounts you are comfortable with.</p>
+    <p className="muted">Your sign-ins are kept in your system's secure vault, never shown in the app and never given to the AI. Anything the AI reads from these services is sent to the AI provider that answers your chat, so only connect accounts you are comfortable with.</p>
   </div>;
 }

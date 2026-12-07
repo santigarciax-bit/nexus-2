@@ -7,13 +7,13 @@ export const PROVIDERS: { id: ProviderId; name: string }[] = [
   { id: 'custom1', name: 'Cloud 2' },
   { id: 'custom2', name: 'Cloud 3' },
 ];
-export const providerName = (id?: string | null) => PROVIDERS.find(p => p.id === id)?.name ?? id ?? '';
+export const providerName = (id?: string | null) => id === 'basic' ? 'Basic' : PROVIDERS.find(p => p.id === id)?.name ?? id ?? '';
 
 export type Message = { id: number; role: 'user' | 'assistant'; content: string; provider: string | null; created: string };
 export type Conversation = { id: number; title: string; created: string; agent_id: number | null };
 export type Agent = { id: number; name: string; role: string; instructions: string; provider: string };
 export type ImageMeta = { id: number; prompt: string; created: string };
-export type Connector = { id: string; name: string; description: string; kind: 'token' | 'google'; help: string; connected: boolean; tools: string[] };
+export type Connector = { id: string; name: string; description: string; kind: 'token' | 'google'; help: string; connected: boolean; one_click: boolean; tools: string[] };
 export type Plugin ={ id: number; name: string; command: string; description: string; kind: 'prompt' | 'webhook'; target: string; enabled: boolean };
 export type Note = { id: number; title: string; content: string; created: string };
 export type Mission = { id: number; title: string; status: 'todo' | 'doing' | 'done'; created: string };
@@ -41,6 +41,9 @@ export const api = {
   disconnectConnector: (id: string) => call<void>('connector_disconnect', { id }),
   googleSaveClient: (clientId: string, clientSecret: string) => call<void>('google_save_client', { clientId, clientSecret }),
   googleConnect: () => call<void>('google_connect'),
+  basicStatus: () => call<boolean>('basic_status'),
+  basicSignIn: () => call<void>('basic_sign_in'),
+  githubConnect: () => call<void>('github_connect'),
   runWebhook: (command: string, input: string) => call<string>('run_webhook', { command, input }),
   deleteKey: (provider: ProviderId) => call<void>('delete_key', { provider }),
   getSettings: () => call<Record<string, string>>('get_settings'),
