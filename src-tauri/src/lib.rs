@@ -562,13 +562,14 @@ async fn send_message(
             .map_err(err)?;
         let mut system = SYSTEM_PROMPT.to_string();
         let mut provider = provider;
-        if let Some(aid) = conv_agent {
+        // Agents are off in Basic mode: the website only ever answers as Nexus.
+        if let Some(aid) = conv_agent.filter(|_| current_mode(&db) != "basic") {
             if let Ok((name, role, instr, pref)) = db.query_row(
                 "SELECT name,role,instructions,provider FROM agents WHERE id=?1",
                 [aid],
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)),
             ) {
-                system = format!("You are {name}, a {role} agent within N.E.X.U.S.\n{instr}");
+                system = format!("Your name is {name}. You are {name}, the {role} agent in this app. Whenever you introduce yourself or are asked who or what you are, answer as {name}. Never call yourself N.E.X.U.S. or Nexus.\n{instr}");
                 if provider == "auto" && PROVIDERS.contains(&pref.as_str()) {
                     provider = pref;
                 }

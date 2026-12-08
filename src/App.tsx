@@ -24,11 +24,12 @@ export default function App() {
   const [prompt, setPrompt] = useState('');
   const [pending, setPending] = useState('');
   const [startAgent, setStartAgent] = useState<number | null>(null);
+  const [basic, setBasic] = useState(false);
   const [error, setError] = useState('');
 
   const refresh = useCallback(() => {
-    Promise.all([api.stats(), api.conversations(), api.missions(), api.keyStatus()])
-      .then(([s, c, m, k]) => { setStats(s); setConvs(c); setMissions(m); setKeys(k); setError(''); })
+    Promise.all([api.stats(), api.conversations(), api.missions(), api.keyStatus(), api.getSettings()])
+      .then(([s, c, m, k, set]) => { setBasic(set.mode === 'basic'); setStats(s); setConvs(c); setMissions(m); setKeys(k); setError(''); })
       .catch(e => setError(errText(e)));
   }, []);
   useEffect(() => { if (!inTauri()) { setError('Run inside the desktop app: npm run tauri dev'); return; } refresh(); const t = setInterval(refresh, 3000); return () => clearInterval(t); }, [refresh]);
@@ -40,7 +41,7 @@ export default function App() {
   return <div className="app-shell"><aside className="sidebar">
     <div className="brand"><div className="brand-mark"><Network size={19} /></div><div><b>N.E.X.U.S.</b><span>INTELLIGENCE SYSTEM</span></div></div>
     <div className="nav-label">WORKSPACE</div>
-    <nav>{nav.map(([name, Icon]) => <button key={name} onClick={() => setPage(name)} className={'nav-item ' + (page === name ? 'selected' : '')}><Icon size={17} />{name}{name === 'Missions' && !!stats?.missions_open && <span className="nav-count">{stats.missions_open}</span>}</button>)}</nav>
+    <nav>{nav.filter(([name]) => !(basic && name === 'Agents')).map(([name, Icon]) => <button key={name} onClick={() => setPage(name)} className={'nav-item ' + (page === name ? 'selected' : '')}><Icon size={17} />{name}{name === 'Missions' && !!stats?.missions_open && <span className="nav-count">{stats.missions_open}</span>}</button>)}</nav>
     <div className="side-bottom"><div className="secure-note"><ShieldCheck size={16} /><div><b>Private by design</b><small>Keys live in Windows Credential Manager</small></div></div></div>
   </aside><main className="main">
     <UpdateBanner />

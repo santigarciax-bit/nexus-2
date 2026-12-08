@@ -71,7 +71,7 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
     setText('');
     setMsgs(m => [...m, { id: -Date.now(), role: 'user', content: typed === content ? content : typed + '  (plug-in)', provider: null, created: '' }]);
     try {
-      const r = await api.send(current, content, provider, current === null ? agentId : null, useKb);
+      const r = await api.send(current, content, provider, current === null && !basic ? agentId : null, useKb);
       setCurrent(r.conversation_id);
       if (autoSpeak) speak(r.message.content);
       setMsgs(await api.messages(r.conversation_id));
@@ -87,20 +87,23 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
     refresh(); onChanged();
   }
 
+  // Agents are an Advanced-mode feature: the Basic website only ever answers as Nexus.
+  const speaker = (!basic && agents.find(a => a.id === agentId)?.name) || 'N.E.X.U.S.';
+
   return <div className="chat-layout">
     <div className="chat-list">
       <button className="button-secondary" onClick={() => { open(null); }}><Plus size={15} /> New chat</button>
       {convs.map(c => <div key={c.id} className={'chat-item ' + (c.id === current ? 'selected' : '')} onClick={() => open(c.id)}>
-        <span>{c.agent_id ? (agents.find(a => a.id === c.agent_id)?.name ?? '') + ' · ' : ''}{c.title}</span><button className="icon-btn small" aria-label="Delete conversation" onClick={e => { e.stopPropagation(); remove(c.id); }}><Trash2 size={14} /></button>
+        <span>{!basic && c.agent_id ? (agents.find(a => a.id === c.agent_id)?.name ?? '') + ' · ' : ''}{c.title}</span><button className="icon-btn small" aria-label="Delete conversation" onClick={e => { e.stopPropagation(); remove(c.id); }}><Trash2 size={14} /></button>
       </div>)}
       {!convs.length && <small className="muted">No conversations yet.</small>}
     </div>
     <div className="chat-main">
       <div className="chat-head">
-        <label>Agent <select value={agentId ?? ''} disabled={current !== null} onChange={e => setAgentId(e.target.value ? Number(e.target.value) : null)}>
+        {!basic && <label>Agent <select value={agentId ?? ''} disabled={current !== null} onChange={e => setAgentId(e.target.value ? Number(e.target.value) : null)}>
           <option value="">None (general assistant)</option>
           {agents.map(a => <option key={a.id} value={a.id}>{a.name} — {a.role}</option>)}
-        </select></label>
+        </select></label>}
         <div className="chat-tools">
           <label className="check"><input type="checkbox" checked={useKb} onChange={e => setUseKb(e.target.checked)} /> Use knowledge base</label>
           {canSpeak() && <label className="check"><input type="checkbox" checked={autoSpeak} onChange={e => { setAutoSpeak(e.target.checked); if (!e.target.checked) stopSpeaking(); }} /> Read replies aloud</label>}
@@ -109,11 +112,11 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
       <div className="chat-scroll">
         {!msgs.length && <div className="chat-empty"><h2>What are we working on?</h2><p>Messages go to your configured AI providers. “Auto” tries them in your fallback order.</p></div>}
         {msgs.map(m => <div key={m.id} className={'bubble ' + m.role}>
-          <div className="bubble-meta">{m.role === 'user' ? 'You' : 'N.E.X.U.S.'}{m.provider && <span> · {providerName(m.provider)}</span>}</div>
+          <div className="bubble-meta">{m.role === 'user' ? 'You' : speaker}{m.provider && <span> · {providerName(m.provider)}</span>}</div>
           <div className="bubble-body">{m.content}</div>
           {m.role === 'assistant' && canSpeak() && <button className="speak-btn" aria-label="Read aloud" onClick={() => speak(m.content)}><Volume2 size={13} /></button>}
         </div>)}
-        {busy && <div className="bubble assistant"><div className="bubble-meta">N.E.X.U.S.</div><div className="bubble-body muted">Thinking…</div></div>}
+        {busy && <div className="bubble assistant"><div className="bubble-meta">{speaker}</div><div className="bubble-body muted">Thinking…</div></div>}
         <div ref={endRef} />
       </div>
       {error && <div className="error-note">{error}</div>}

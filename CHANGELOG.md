@@ -2,6 +2,14 @@
 
 Add a section here for every release. The release workflow copies it to the GitHub release, and the website shows it under "What's new".
 
+## v0.1.4 — 2026-12-08
+
+### Fixed
+- Agents such as Atlas now answer and are labelled as themselves instead of Nexus.
+
+### Changed
+- Agents are hidden in Basic mode, where answers always come from Nexus. Switch to Advanced mode to use them.
+
 ## v0.1.3 — 2026-12-07
 
 ### New
