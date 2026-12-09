@@ -104,14 +104,29 @@ jobs:
             *.tgz) curl -sL -o cf.tgz "https://github.com/cloudflare/cloudflared/releases/latest/download/$CF"; tar xzf cf.tgz; CFBIN=./cloudflared ;;
             *) curl -sL -o cf "https://github.com/cloudflare/cloudflared/releases/latest/download/$CF"; chmod +x cf; CFBIN=./cf ;;
           esac
-          $CFBIN tunnel --url http://localhost:6080 --no-autoupdate > cf.log 2>&1 &
           URL=""
-          for i in $(seq 1 40); do
-            URL=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' cf.log | head -1 || true)
+          # Cloudflare's free tunnel is sometimes rate limited, so try it a few times, then fall back to localhost.run
+          for attempt in 1 2 3; do
+            $CFBIN tunnel --url http://localhost:6080 --no-autoupdate > cf.log 2>&1 &
+            CFPID=$!
+            for i in $(seq 1 12); do
+              URL=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' cf.log | head -1 || true)
+              [ -n "$URL" ] && break
+              sleep 2
+            done
             [ -n "$URL" ] && break
-            sleep 2
+            kill $CFPID 2>/dev/null || true
+            sleep 10
           done
-          if [ -z "$URL" ]; then echo "::error::No link was created"; cat cf.log; exit 1; fi
+          if [ -z "$URL" ]; then
+            ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -R 80:localhost:6080 nokey@localhost.run > lhr.log 2>&1 &
+            for i in $(seq 1 20); do
+              URL=$(grep -o 'https://[a-z0-9]*\.lhr\.life' lhr.log | head -1 || true)
+              [ -n "$URL" ] && break
+              sleep 2
+            done
+          fi
+          if [ -z "$URL" ]; then echo "::error::No link was created"; cat cf.log lhr.log 2>/dev/null; exit 1; fi
           echo "::notice title=Remote desktop link::$URL/vnc.html?autoconnect=1&resize=scale"
           {
             echo "## Remote desktop: ${{ inputs.system }}"
