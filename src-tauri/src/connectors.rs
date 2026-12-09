@@ -165,7 +165,7 @@ fn rand_hex() -> String {
     out
 }
 
-fn open_browser(url: &str) -> CmdResult<()> {
+pub fn open_browser(url: &str) -> CmdResult<()> {
     #[cfg(target_os = "windows")]
     let mut cmd = { let mut c = std::process::Command::new("rundll32"); c.args(["url.dll,FileProtocolHandler", url]); c };
     #[cfg(target_os = "macos")]

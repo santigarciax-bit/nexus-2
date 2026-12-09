@@ -85,3 +85,18 @@
 .update-banner{position:fixed;right:18px;bottom:18px;z-index:50;display:flex;align-items:center;gap:14px;background:#17132b;border:1px solid #7a55f0;border-radius:12px;padding:12px 16px;box-shadow:0 10px 30px #0008}
 .update-banner b{display:block;font-size:13px}.update-banner small{display:block;font-size:11px;color:#a9b0c4;margin-top:2px;max-width:280px}
 .update-later{background:none;border:0;color:#8d94a6;font-size:11px;cursor:pointer}
+
+.feedback-btn{margin-bottom:8px}
+.modal-back{position:fixed;inset:0;z-index:80;background:#05070dcc;display:grid;place-items:center}
+.modal{width:min(520px,92vw);background:#0e121b;border:1px solid #2a2f40;border-radius:14px;padding:18px 20px;box-shadow:0 20px 60px #000a;display:flex;flex-direction:column;gap:12px}
+.modal-head{display:flex;justify-content:space-between;align-items:center}.modal-head h3{margin:0;font:600 16px 'Space Grotesk'}
+.modal textarea{width:100%;resize:vertical;background:#0b0e16;border:1px solid #2a2f40;border-radius:8px;color:#e7e9f1;padding:10px;font:inherit;font-size:13px}
+.fb-kinds{display:flex;gap:6px;flex-wrap:wrap}.fb-kinds button{background:#191b29;border:1px solid #292b3b;color:#b9bfd0;border-radius:20px;padding:5px 12px;font-size:12px;cursor:pointer}.fb-kinds button.on{background:#2b2145;border-color:#8e60f6;color:#eadfff}
+.chat-main.dragging{outline:2px dashed #8e60f6;outline-offset:-6px;border-radius:12px}
+.att-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.bubble.user .att-row{justify-content:flex-end}
+.att-img{max-width:240px;max-height:200px;border-radius:9px;border:1px solid #2a2f40;display:block}
+.att-chip{display:inline-flex;align-items:center;gap:6px;background:#171a26;border:1px solid #2b2f40;border-radius:8px;padding:4px 8px;font-size:11px;color:#c4c8d4;max-width:240px}
+.att-chip em{font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.att-chip img{width:30px;height:30px;object-fit:cover;border-radius:5px}
+.att-chip button{background:transparent;border:0;color:#8d94a6;cursor:pointer;padding:0;display:grid}.att-chip button:hover{color:#fff}
+.att-pending{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 4px}
+.modal .check{font-size:12px;color:#a9b0c4;align-items:flex-start}.modal .check input{margin-top:2px}

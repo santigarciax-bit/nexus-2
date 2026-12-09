@@ -1,12 +1,13 @@
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use rusqlite::{params, Connection};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Mutex, time::Duration};
 use sysinfo::{Disks, System};
 use tauri::{Manager, State};
 
 mod basic;
+mod feedback;
 mod connectors;
 mod updates;
 
@@ -260,7 +261,29 @@ struct Message {
     content: String,
     provider: Option<String>,
     created: String,
+    attachments: Vec<AttachmentMeta>,
 }
+
+#[derive(Serialize, Clone)]
+struct AttachmentMeta {
+    id: i64,
+    name: String,
+    mime: String,
+}
+
+/// A picture or text file the user attached, as sent by the app (`data` is base64).
+#[derive(Deserialize)]
+struct AttachmentIn {
+    name: String,
+    mime: String,
+    data: String,
+}
+
+const MAX_ATTACHMENTS: usize = 6;
+const MAX_IMAGE_BYTES: usize = 8_000_000;
+const MAX_TEXT_BYTES: usize = 400_000;
+const MAX_FILE_CHARS: usize = 40_000;
+const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 
 #[derive(Serialize)]
 struct Conversation {
@@ -298,12 +321,60 @@ fn load_messages(db: &Connection, conv: i64) -> CmdResult<Vec<Message>> {
                 content: r.get(2)?,
                 provider: r.get(3)?,
                 created: r.get(4)?,
+                attachments: vec![],
             })
         })
         .map_err(err)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(err)?;
+    let mut rows = rows;
+    for m in &mut rows {
+        m.attachments = attachments_of(db, m.id)?;
+    }
     Ok(rows)
+}
+
+fn attachments_of(db: &Connection, message: i64) -> CmdResult<Vec<AttachmentMeta>> {
+    let mut st = db.prepare("SELECT id,name,mime FROM attachments WHERE message_id=?1 ORDER BY id").map_err(err)?;
+    let rows = st
+        .query_map([message], |r| Ok(AttachmentMeta { id: r.get(0)?, name: r.get(1)?, mime: r.get(2)? }))
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    Ok(rows)
+}
+
+/// What the AI reads for a message: the text, plus the contents of attached text files.
+/// Pictures are only mentioned here; the newest message's pictures are sent separately.
+fn model_text(db: &Connection, m: &Message) -> String {
+    let mut out = if m.content.trim().is_empty() && !m.attachments.is_empty() { "(no text, see the attachment)".to_string() } else { m.content.clone() };
+    for a in &m.attachments {
+        if IMAGE_TYPES.contains(&a.mime.as_str()) {
+            out.push_str(&format!("
+[Picture attached: {}]", a.name));
+        } else if let Ok(data) = db.query_row("SELECT data FROM attachments WHERE id=?1", [a.id], |r| r.get::<_, Vec<u8>>(0)) {
+            let text = String::from_utf8_lossy(&data);
+            let shown: String = text.chars().take(MAX_FILE_CHARS).collect();
+            let cut = if shown.len() < text.len() { "
+[…file cut short]" } else { "" };
+            out.push_str(&format!("
+
+[Attached file: {}]
+{}{}
+[End of file]", a.name, shown, cut));
+        }
+    }
+    out
+}
+
+/// The picture shown in the chat, as a data URL.
+#[tauri::command]
+fn get_attachment(state: State<AppState>, id: i64) -> CmdResult<String> {
+    let db = state.db.lock().unwrap();
+    let (mime, data): (String, Vec<u8>) = db
+        .query_row("SELECT mime,data FROM attachments WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(err)?;
+    Ok(format!("data:{mime};base64,{}", B64.encode(data)))
 }
 
 #[tauri::command]
@@ -328,6 +399,12 @@ fn short(s: &str) -> String {
     s.chars().take(300).collect()
 }
 
+/// Pictures attached to one message of the history: (mime type, base64 data) pairs.
+struct Pics<'a> {
+    at: usize,
+    items: &'a [(String, String)],
+}
+
 /// Calls the provider; if the AI answers with a `<tool>` request, runs that read-only connector
 /// tool and lets the AI continue (up to 5 lookups), so any provider can use connectors.
 async fn call_with_tools(
@@ -339,12 +416,13 @@ async fn call_with_tools(
     history: &[(String, String)],
     client_id: &str,
     voice: bool,
+    pics: &Pics<'_>,
 ) -> Result<String, String> {
     let tools_on = system.contains("TOOLS (read-only");
     let mut hist = history.to_vec();
     let mut used: Vec<&'static str> = vec![];
     loop {
-        let text = call_provider(http, provider, model, key, system, &hist).await?;
+        let text = call_provider(http, provider, model, key, system, &hist, pics).await?;
         if tools_on && used.len() < 5 {
             if let Some((name, args)) = connectors::parse_call(&text) {
                 let out = connectors::run(http, client_id, &name, &args).await;
@@ -375,17 +453,18 @@ async fn call_provider(
     key: &str,
     system: &str,
     history: &[(String, String)],
+    pics: &Pics<'_>,
 ) -> Result<String, String> {
     if provider == "nexai" {
-        return call_cloud(http, model, key, system, history).await;
+        return call_cloud(http, model, key, system, history, pics).await;
     }
     if provider == "openrouter" {
-        return call_compat(http, OPENROUTER_URL, model, key, system, history).await;
+        return call_compat(http, OPENROUTER_URL, model, key, system, history, pics).await;
     }
     if is_custom(provider) {
         // For custom endpoints `model` carries "<url>, newline, <model>".
         let (url, m) = model.split_once('\n').unwrap_or((model, ""));
-        return call_compat(http, url, m, key, system, history).await;
+        return call_compat(http, url, m, key, system, history, pics).await;
     }
     Err("Unknown provider".into())
 }
@@ -399,12 +478,21 @@ async fn call_compat(
     key: &str,
     system: &str,
     history: &[(String, String)],
+    pics: &Pics<'_>,
 ) -> Result<String, String> {
     if base.is_empty() || model.is_empty() {
         return Err("set both a URL and a model in Settings".into());
     }
     let mut msgs = vec![json!({"role": "system", "content": system})];
-    msgs.extend(history.iter().map(|(r, c)| json!({"role": r, "content": c})));
+    msgs.extend(history.iter().enumerate().map(|(i, (r, c))| {
+        if i == pics.at && !pics.items.is_empty() {
+            let mut parts = vec![json!({"type": "text", "text": c})];
+            parts.extend(pics.items.iter().map(|(mime, b64)| json!({"type": "image_url", "image_url": {"url": format!("data:{mime};base64,{b64}")}})));
+            json!({"role": r, "content": parts})
+        } else {
+            json!({"role": r, "content": c})
+        }
+    }));
     let mut req = http.post(format!("{base}/chat/completions"));
     if !key.is_empty() {
         req = req.bearer_auth(key);
@@ -437,13 +525,21 @@ async fn call_cloud(
     token: &str,
     system: &str,
     history: &[(String, String)],
+    pics: &Pics<'_>,
 ) -> Result<String, String> {
     if base.is_empty() {
         return Err("no cloud URL set (Settings → NexAi Cloud)".into());
     }
     let contents: Vec<Value> = history
         .iter()
-        .map(|(r, c)| json!({"role": if r == "user" {"user"} else {"model"}, "parts": [{"text": c}]}))
+        .enumerate()
+        .map(|(i, (r, c))| {
+            let mut parts = vec![json!({"text": c})];
+            if i == pics.at {
+                parts.extend(pics.items.iter().map(|(mime, b64)| json!({"inlineData": {"mimeType": mime, "data": b64}})));
+            }
+            json!({"role": if r == "user" {"user"} else {"model"}, "parts": parts})
+        })
         .collect();
     // The service only accepts the first 2000 characters of the system prompt.
     let system: String = system.chars().take(2000).collect();
@@ -535,19 +631,47 @@ async fn send_message(
     use_knowledge: bool,
     voice: Option<bool>,
     style: Option<String>,
+    attachments: Option<Vec<AttachmentIn>>,
 ) -> CmdResult<ChatReply> {
     let content = content.trim().to_string();
-    if content.is_empty() {
+    let attachments = attachments.unwrap_or_default();
+    if content.is_empty() && attachments.is_empty() {
         return Err("Message is empty".into());
+    }
+    // Check every attachment before anything is saved: (name, mime, bytes, base64).
+    if attachments.len() > MAX_ATTACHMENTS {
+        return Err(format!("You can attach up to {MAX_ATTACHMENTS} files per message."));
+    }
+    let mut files: Vec<(String, String, Vec<u8>, String)> = vec![];
+    for a in attachments {
+        let name: String = a.name.chars().filter(|c| !c.is_control()).take(120).collect();
+        let bytes = B64.decode(a.data.trim()).map_err(|_| format!("{name}: the file could not be read"))?;
+        if IMAGE_TYPES.contains(&a.mime.as_str()) {
+            if bytes.len() > MAX_IMAGE_BYTES {
+                return Err(format!("{name} is too big (pictures up to 8 MB)."));
+            }
+            files.push((name, a.mime, bytes, a.data.trim().to_string()));
+        } else {
+            if bytes.len() > MAX_TEXT_BYTES {
+                return Err(format!("{name} is too big (text files up to 400 KB)."));
+            }
+            if std::str::from_utf8(&bytes).is_err() {
+                return Err(format!("{name} isn't a text file. Pictures and text-based files are supported."));
+            }
+            files.push((name, "text/plain".into(), bytes, String::new()));
+        }
     }
 
     // Save the user message and gather history + settings (no lock held across awaits).
     let (conv, history, order, models, system, provider) = {
         let db = state.db.lock().unwrap();
+        if files.iter().any(|f| IMAGE_TYPES.contains(&f.1.as_str())) && current_mode(&db) == "basic" {
+            return Err("Pictures need Advanced mode (Settings → Advanced) and an AI model that can see them. Text files work in Basic mode.".into());
+        }
         let conv = match conversation_id {
             Some(id) => id,
             None => {
-                let title: String = content.chars().take(48).collect();
+                let title: String = if content.is_empty() { files.first().map(|f| f.0.clone()).unwrap_or_default() } else { content.chars().collect::<String>() }.chars().take(48).collect();
                 db.execute(
                     "INSERT INTO conversations(title,agent_id) VALUES(?1,?2)",
                     params![title, agent_id],
@@ -606,11 +730,19 @@ The user is talking to you by voice and your reply will be read aloud. Answer in
             params![conv, content],
         )
         .map_err(err)?;
+        let message_id = db.last_insert_rowid();
+        for (name, mime, bytes, _) in &files {
+            db.execute(
+                "INSERT INTO attachments(message_id,name,mime,data) VALUES(?1,?2,?3,?4)",
+                params![message_id, name, mime, bytes],
+            )
+            .map_err(err)?;
+        }
         let all = load_messages(&db, conv)?;
         let start = all.len().saturating_sub(30);
         let history: Vec<(String, String)> = all[start..]
             .iter()
-            .map(|m| (m.role.clone(), m.content.clone()))
+            .map(|m| (m.role.clone(), model_text(&db, m)))
             .collect();
         let order = read_setting(&db, "order");
         let models: HashMap<String, String> = PROVIDERS
@@ -649,7 +781,8 @@ The user is talking to you by voice and your reply will be read aloud. Answer in
         })
     };
     if let Some(prefix) = basic_prefix {
-        let text = basic::ask(&app, conv, &prefix, &content).await?;
+        let question = history.last().map(|h| h.1.clone()).unwrap_or_else(|| content.clone());
+        let text = basic::ask(&app, conv, &prefix, &question).await?;
         return save_reply(&state, conv, &text, "basic");
     }
 
@@ -670,6 +803,8 @@ The user is talking to you by voice and your reply will be read aloud. Answer in
         vec![provider.clone()]
     };
 
+    let pictures: Vec<(String, String)> = files.iter().filter(|f| IMAGE_TYPES.contains(&f.1.as_str())).map(|f| (f.1.clone(), f.3.clone())).collect();
+    let pics = Pics { at: history.len().saturating_sub(1), items: &pictures };
     let client_id = read_setting(&state.db.lock().unwrap(), "google_client_id");
     let mut errors = vec![];
     for p in candidates {
@@ -684,7 +819,7 @@ The user is talking to you by voice and your reply will be read aloud. Answer in
                 continue;
             }
         };
-        match call_with_tools(&state.http, &p, &models[&p], &key, &system, &history, &client_id, voice.unwrap_or(false)).await {
+        match call_with_tools(&state.http, &p, &models[&p], &key, &system, &history, &client_id, voice.unwrap_or(false), &pics).await {
             Ok(text) => return save_reply(&state, conv, &text, &p),
             Err(e) => errors.push(format!("{p}: {e}")),
         }
@@ -692,7 +827,8 @@ The user is talking to you by voice and your reply will be read aloud. Answer in
     if errors.is_empty() {
         Err("No API keys configured. Set up NexAi Cloud or a Cloud 2/3 service in Settings.".into())
     } else {
-        Err(format!("All providers failed — {}", errors.join(" | ")))
+        let hint = if pictures.is_empty() { "" } else { "  (Pictures need an AI model that can see them. Pick one in Settings, for example a model with “vl” or “vision” in its name.)" };
+        Err(format!("All providers failed — {}{hint}", errors.join(" | ")))
     }
 }
 
@@ -1399,6 +1535,10 @@ pub fn run() {
                    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
                    role TEXT NOT NULL, content TEXT NOT NULL, provider TEXT,
                    created TEXT NOT NULL DEFAULT (datetime('now')));
+                 CREATE TABLE IF NOT EXISTS attachments(
+                   id INTEGER PRIMARY KEY,
+                   message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+                   name TEXT NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL);
                  CREATE TABLE IF NOT EXISTS missions(
                    id INTEGER PRIMARY KEY, title TEXT NOT NULL,
                    status TEXT NOT NULL DEFAULT 'todo', created TEXT NOT NULL DEFAULT (datetime('now')));
@@ -1481,6 +1621,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             basic::basic_status,
+            feedback::feedback_address,
+            feedback::feedback_send,
             updates::update_check,
             updates::update_install,
             basic::basic_sign_in,
@@ -1497,6 +1639,7 @@ pub fn run() {
             set_setting,
             list_conversations,
             get_messages,
+            get_attachment,
             delete_conversation,
             send_message,
             list_agents,

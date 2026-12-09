@@ -2,6 +2,15 @@
 
 Add a section here for every release. The release workflow copies it to the GitHub release, and the website shows it under "What's new".
 
+## v0.1.6 — 2026-12-09
+
+### New
+- Attach pictures and text files to a chat: use the paperclip, paste a picture, or drop files on the chat. Pictures need Advanced mode and an AI model that can see them; text files (txt, md, code, csv, json…) also work in Basic mode.
+- A Feedback button in the sidebar opens your mail app with a message ready to send.
+
+### Fixed
+- If a message fails to send, your text and attachments are put back in the box.
+
 ## v0.1.5 — 2026-12-08
 
 ### Changed

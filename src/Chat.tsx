@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, Plus, Send, Square, Trash2, Volume2 } from 'lucide-react';
-import { api, errText, providerName, PROVIDERS, type Agent, type Conversation, type Message, type Plugin } from './api';
+import { FileText, Mic, Paperclip, Plus, Send, Square, Trash2, Volume2, X } from 'lucide-react';
+import { api, errText, providerName, PROVIDERS, type Agent, type AttachmentMeta, type Conversation, type Message, type Plugin } from './api';
+import { MAX_FILES, readAttachment, type Pending } from './attach';
 import { canSpeak, loadTts, setTtsErrorHandler, speak, startRecording, stopSpeaking } from './voice';
+
+/** A picture from the chat, fetched when it scrolls into use. */
+function Picture({ a }: { a: AttachmentMeta }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => { api.attachment(a.id).then(setSrc).catch(() => {}); }, [a.id]);
+  return src ? <img className="att-img" src={src} alt={a.name} title={a.name} /> : <span className="att-chip">{a.name}</span>;
+}
 
 export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent, onStartConsumed }: { initialPrompt: string; onConsumed: () => void; onChanged: () => void; startAgent: number | null; onStartConsumed: () => void }) {
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -20,6 +28,9 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
   const [basic, setBasic] = useState(false);
   useEffect(() => { api.getSettings().then(s => setBasic(s.mode === 'basic')).catch(() => {}); }, []);
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -61,23 +72,40 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
     catch (e) { setError('Microphone unavailable: ' + errText(e)); }
   }
 
+  async function addFiles(files: FileList | File[]) {
+    const list = Array.from(files);
+    if (!list.length) return;
+    setError('');
+    for (const f of list) {
+      if (pending.length + 1 > MAX_FILES) { setError(`You can attach up to ${MAX_FILES} files per message.`); break; }
+      try { const p = await readAttachment(f); setPending(cur => cur.length < MAX_FILES ? [...cur, p] : cur); } catch (e) { setError(errText(e)); }
+    }
+  }
+
+  function onPaste(e: React.ClipboardEvent) {
+    const pics = Array.from(e.clipboardData.files).filter(f => f.type.startsWith('image/'));
+    if (pics.length) { e.preventDefault(); addFiles(pics); }
+  }
+
   async function send(e: React.FormEvent) {
     e.preventDefault();
     const typed = text.trim();
-    if (!typed || busy) return;
+    if ((!typed && !pending.length) || busy) return;
     setError(''); setBusy(true);
     let content: string;
     try { content = await expand(typed); } catch (err) { setError(errText(err)); setBusy(false); return; }
-    setText('');
-    setMsgs(m => [...m, { id: -Date.now(), role: 'user', content: typed === content ? content : typed + '  (plug-in)', provider: null, created: '' }]);
+    const sending = pending;
+    setText(''); setPending([]);
+    setMsgs(m => [...m, { id: -Date.now(), role: 'user', content: typed === content ? content : typed + '  (plug-in)', provider: null, created: '', attachments: sending.map((p, i) => ({ id: -1 - i, name: p.name, mime: p.mime })) }]);
     try {
-      const r = await api.send(current, content, provider, current === null && !basic ? agentId : null, useKb);
+      const r = await api.send(current, content, provider, current === null && !basic ? agentId : null, useKb, false, '', sending.map(({ name, mime, data }) => ({ name, mime, data })));
       setCurrent(r.conversation_id);
       if (autoSpeak) speak(r.message.content);
       setMsgs(await api.messages(r.conversation_id));
     } catch (err) {
       setError(errText(err));
-      if (current !== null) setMsgs(await api.messages(current).catch(() => msgs));
+      setPending(sending); setText(typed);   // put the message back so it can be sent again
+      if (current !== null) setMsgs(await api.messages(current).catch(() => msgs)); else setMsgs([]);
     } finally { setBusy(false); refresh(); onChanged(); }
   }
 
@@ -98,7 +126,10 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
       </div>)}
       {!convs.length && <small className="muted">No conversations yet.</small>}
     </div>
-    <div className="chat-main">
+    <div className={'chat-main' + (dragging ? ' dragging' : '')}
+      onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true); } }}
+      onDragLeave={e => { if (e.currentTarget === e.target) setDragging(false); }}
+      onDrop={e => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); }}>
       <div className="chat-head">
         {!basic && <label>Agent <select value={agentId ?? ''} disabled={current !== null} onChange={e => setAgentId(e.target.value ? Number(e.target.value) : null)}>
           <option value="">None (general assistant)</option>
@@ -110,10 +141,11 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
         </div>
       </div>
       <div className="chat-scroll">
-        {!msgs.length && <div className="chat-empty"><h2>What are we working on?</h2><p>Messages go to your configured AI providers. “Auto” tries them in your fallback order.</p></div>}
+        {!msgs.length && <div className="chat-empty"><h2>What are we working on?</h2><p>{basic ? 'Ask anything. Attach text files with the paperclip, or drop them here.' : 'Messages go to your configured AI providers. “Auto” tries them in your fallback order. Attach pictures and text files with the paperclip, paste, or drop them here.'}</p></div>}
         {msgs.map(m => <div key={m.id} className={'bubble ' + m.role}>
           <div className="bubble-meta">{m.role === 'user' ? 'You' : speaker}{m.provider && <span> · {providerName(m.provider)}</span>}</div>
-          <div className="bubble-body">{m.content}</div>
+          {(m.content || !m.attachments?.length) && <div className="bubble-body">{m.content}</div>}
+          {!!m.attachments?.length && <div className="att-row">{m.attachments.map(a => a.mime.startsWith('image/') && a.id > 0 ? <Picture key={a.id} a={a} /> : <span key={a.id} className="att-chip"><FileText size={12} /> {a.name}</span>)}</div>}
           {m.role === 'assistant' && canSpeak() && <button className="speak-btn" aria-label="Read aloud" onClick={() => speak(m.content)}><Volume2 size={13} /></button>}
         </div>)}
         {busy && <div className="bubble assistant"><div className="bubble-meta">{speaker}</div><div className="bubble-body muted">Thinking…</div></div>}
@@ -123,12 +155,15 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
       {text.startsWith('/') && !text.includes(' ') && <div className="slash-hint">
         {plugins.filter(p => p.enabled && p.command.startsWith(text.slice(1).toLowerCase())).map(p => <button key={p.id} type="button" onClick={() => setText('/' + p.command + ' ')} title={p.description}>/{p.command}</button>)}
       </div>}
+      {!!pending.length && <div className="att-pending">{pending.map((p, i) => <span key={i} className="att-chip">{p.preview ? <img src={p.preview} alt="" /> : <FileText size={14} />}<em>{p.name}</em><button type="button" aria-label={`Remove ${p.name}`} onClick={() => setPending(cur => cur.filter((_, j) => j !== i))}><X size={12} /></button></span>)}</div>}
       <form className="prompt-box chat-input" onSubmit={send}>
         {basic ? <span className="mode-tag" title="Change in Settings">Basic</span> : <select value={provider} onChange={e => setProvider(e.target.value)} aria-label="Provider">
           <option value="auto">Auto (fallback)</option>
           {PROVIDERS.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>}
-        <input value={text} onChange={e => setText(e.target.value)} placeholder={recording ? 'Listening… click the mic to stop' : transcribing ? 'Transcribing…' : 'Ask anything, or type / for plug-ins…'} autoFocus />
+        <input ref={fileInput} type="file" multiple hidden onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = ''; }} />
+        <button type="button" className="mic" aria-label="Attach files" title={basic ? 'Attach text files' : 'Attach pictures or text files'} disabled={busy} onClick={() => fileInput.current?.click()}><Paperclip size={16} /></button>
+        <input value={text} onChange={e => setText(e.target.value)} onPaste={onPaste} placeholder={recording ? 'Listening… click the mic to stop' : transcribing ? 'Transcribing…' : 'Ask anything, or type / for plug-ins…'} autoFocus />
         <button type="button" className={'mic' + (recording ? ' rec' : '')} aria-label={recording ? 'Stop dictation' : 'Start dictation'} title="Dictate (uses the speech service in Settings → Voice)" disabled={busy || transcribing} onClick={toggleMic}>{recording ? <Square size={14} /> : <Mic size={16} />}</button>
         <button aria-label="Send" disabled={busy}><Send size={16} /></button>
       </form>

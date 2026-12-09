@@ -9,7 +9,9 @@ export const PROVIDERS: { id: ProviderId; name: string }[] = [
 ];
 export const providerName = (id?: string | null) => id === 'basic' ? 'Basic' : PROVIDERS.find(p => p.id === id)?.name ?? id ?? '';
 
-export type Message = { id: number; role: 'user' | 'assistant'; content: string; provider: string | null; created: string };
+export type AttachmentMeta = { id: number; name: string; mime: string };
+export type AttachmentIn = { name: string; mime: string; data: string };
+export type Message = { id: number; role: 'user' | 'assistant'; content: string; provider: string | null; created: string; attachments: AttachmentMeta[] };
 export type Conversation = { id: number; title: string; created: string; agent_id: number | null };
 export type Agent = { id: number; name: string; role: string; instructions: string; provider: string };
 export type ImageMeta = { id: number; prompt: string; created: string };
@@ -53,8 +55,11 @@ export const api = {
   conversations: () => call<Conversation[]>('list_conversations'),
   messages: (conversationId: number) => call<Message[]>('get_messages', { conversationId }),
   deleteConversation: (conversationId: number) => call<void>('delete_conversation', { conversationId }),
-  send: (conversationId: number | null, content: string, provider: string, agentId: number | null, useKnowledge: boolean, voice = false, style = '') =>
-    call<{ conversation_id: number; message: Message }>('send_message', { conversationId, content, provider, agentId, useKnowledge, voice, style: style || null }),
+  send: (conversationId: number | null, content: string, provider: string, agentId: number | null, useKnowledge: boolean, voice = false, style = '', attachments: AttachmentIn[] = []) =>
+    call<{ conversation_id: number; message: Message }>('send_message', { conversationId, content, provider, agentId, useKnowledge, voice, style: style || null, attachments }),
+  attachment: (id: number) => call<string>('get_attachment', { id }),
+  feedbackAddress: () => call<string>('feedback_address'),
+  feedbackSend: (subject: string, body: string) => call<void>('feedback_send', { subject, body }),
   agents: () => call<Agent[]>('list_agents'),
   saveAgent: (a: { id: number | null; name: string; role: string; instructions: string; provider: string }) => call<void>('save_agent', a),
   deleteAgent: (id: number) => call<void>('delete_agent', { id }),

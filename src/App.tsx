@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AudioLines, Blocks, Bot, BrainCircuit, ImageIcon, Cpu, Database, Gauge, LayoutDashboard, ListTodo, LockKeyhole, MessageSquare, Network, Send, Settings2, ShieldCheck, Sparkles, Zap } from 'lucide-react';
+import { AudioLines, Blocks, Bot, BrainCircuit, ImageIcon, Cpu, Database, Gauge, LayoutDashboard, ListTodo, LockKeyhole, MessageSquare, MessageSquarePlus, Network, Send, Settings2, ShieldCheck, Sparkles, Zap } from 'lucide-react';
 import { api, errText, inTauri, PROVIDERS, type Conversation, type Mission, type Stats } from './api';
 import Chat from './Chat';
 import Agents from './Agents';
@@ -10,6 +10,7 @@ import VoiceMode from './VoiceMode';
 import Missions from './Missions';
 import Settings from './Settings';
 import UpdateBanner from './UpdateBanner';
+import Feedback from './Feedback';
 
 const nav = [['Command center', LayoutDashboard], ['Conversations', MessageSquare], ['Missions', ListTodo], ['Agents', Bot], ['Knowledge base', Database], ['Voice', AudioLines], ['Images', ImageIcon], ['Plug-ins', Blocks], ['Settings', Settings2]] as const;
 type Page = typeof nav[number][0];
@@ -25,6 +26,7 @@ export default function App() {
   const [pending, setPending] = useState('');
   const [startAgent, setStartAgent] = useState<number | null>(null);
   const [basic, setBasic] = useState(false);
+  const [feedback, setFeedback] = useState(false);
   const [error, setError] = useState('');
 
   const refresh = useCallback(() => {
@@ -42,9 +44,10 @@ export default function App() {
     <div className="brand"><div className="brand-mark"><Network size={19} /></div><div><b>N.E.X.U.S.</b><span>INTELLIGENCE SYSTEM</span></div></div>
     <div className="nav-label">WORKSPACE</div>
     <nav>{nav.filter(([name]) => !(basic && name === 'Agents')).map(([name, Icon]) => <button key={name} onClick={() => setPage(name)} className={'nav-item ' + (page === name ? 'selected' : '')}><Icon size={17} />{name}{name === 'Missions' && !!stats?.missions_open && <span className="nav-count">{stats.missions_open}</span>}</button>)}</nav>
-    <div className="side-bottom"><div className="secure-note"><ShieldCheck size={16} /><div><b>Private by design</b><small>Keys live in Windows Credential Manager</small></div></div></div>
+    <div className="side-bottom"><button className="nav-item feedback-btn" onClick={() => setFeedback(true)}><MessageSquarePlus size={17} />Feedback</button><div className="secure-note"><ShieldCheck size={16} /><div><b>Private by design</b><small>Keys live in Windows Credential Manager</small></div></div></div>
   </aside><main className="main">
     <UpdateBanner />
+    {feedback && <Feedback onClose={() => setFeedback(false)} />}
     <header className="topbar"><div className="crumb"><span>Workspace</span><span className="slash">/</span><b>{page}</b></div>
       <div className="top-actions"><div className="system-pill"><i />{connected.length ? connected.length + ' provider' + (connected.length > 1 ? 's' : '') + ' connected' : 'No providers connected'}</div></div></header>
     <div className="content">
