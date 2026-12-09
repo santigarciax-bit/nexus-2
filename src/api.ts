@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 
 export type ProviderId = 'nexai' | 'openrouter' | 'custom1' | 'custom2' | 'image';
 export const PROVIDERS: { id: ProviderId; name: string }[] = [
@@ -42,8 +42,8 @@ export const api = {
   googleSaveClient: (clientId: string, clientSecret: string) => call<void>('google_save_client', { clientId, clientSecret }),
   googleConnect: () => call<void>('google_connect'),
   basicStatus: () => call<boolean>('basic_status'),
-  updateCheck: () => call<{ version: string } | null>('update_check'),
-  updateInstall: () => call<void>('update_install'),
+  updateCheck: () => call<{ version: string; silent: boolean } | null>('update_check'),
+  updateInstall: (progress: (percent: number) => void = () => {}) => { const onProgress = new Channel<number>(); onProgress.onmessage = progress; return call<void>('update_install', { onProgress }); },
   basicSignIn: () => call<void>('basic_sign_in'),
   githubConnect: () => call<void>('github_connect'),
   runWebhook: (command: string, input: string) => call<string>('run_webhook', { command, input }),

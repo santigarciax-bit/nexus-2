@@ -2,6 +2,12 @@
 
 Add a section here for every release. The release workflow copies it to the GitHub release, and the website shows it under "What's new".
 
+## v0.1.5 — 2026-12-08
+
+### Changed
+- A new update screen: a progress ring fills around the atom.
+- Updates are now automatic and silent: the app installs a new version by itself when it starts. The Windows MSI and Linux .deb/.rpm installs still ask, because they need your password.
+
 ## v0.1.4 — 2026-12-08
 
 ### Fixed

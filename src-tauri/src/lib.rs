@@ -1522,6 +1522,10 @@ pub fn run() {
             delete_mission,
             get_stats
         ])
-        .run(tauri::generate_context!())
+        .run({
+            let mut context = tauri::generate_context!();
+            updates::choose_install_mode(context.config_mut());
+            context
+        })
         .expect("error while running N.E.X.U.S.");
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, errText, inTauri } from './api';
 
-/** Checks for a new version on start and every few hours, and offers to install it. */
+/** Only for updates that can't install silently (or whose silent install failed): offers a button. */
 export default function UpdateBanner() {
   const [version, setVersion] = useState('');
   const [busy, setBusy] = useState(false);
@@ -10,7 +10,7 @@ export default function UpdateBanner() {
 
   useEffect(() => {
     if (!inTauri()) return;
-    const check = () => api.updateCheck().then(u => setVersion(u?.version ?? '')).catch(() => {});   // offline: stay quiet
+    const check = () => api.updateCheck().then(u => setVersion(u && !u.silent ? u.version : '')).catch(() => {});   // offline: stay quiet
     check();
     const t = setInterval(check, 4 * 60 * 60 * 1000);
     return () => clearInterval(t);

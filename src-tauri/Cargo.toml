@@ -1,6 +1,6 @@
 [package]
 name = "nexus-2-desktop"
-version = "0.1.4"
+version = "0.1.5"
 description = "N.E.X.U.S. 2.0 desktop starter"
 authors = ["N.E.X.U.S. contributors"]
 edition = "2021"
