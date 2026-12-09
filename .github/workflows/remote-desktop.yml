@@ -1,0 +1,121 @@
+name: Remote desktop test machine
+# Starts a real machine, installs the chosen release of the app, and gives you a live desktop you
+# open in your browser and click around in. Run it from Actions -> "Remote desktop test machine".
+# The link shows in the run's Summary. It asks for the VNC_PASSWORD repository secret.
+# Cancel the run to close the machine; it also closes by itself after the chosen minutes.
+on:
+  workflow_dispatch:
+    inputs:
+      system:
+        description: System to test
+        type: choice
+        default: linux-x64
+        options: [windows, mac-intel, mac-apple-silicon, linux-x64, linux-arm64]
+      tag:
+        description: Release to test (latest = newest published)
+        type: string
+        default: latest
+      minutes:
+        description: How long to keep the machine open
+        type: string
+        default: '30'
+
+jobs:
+  remote:
+    name: ${{ inputs.system }}
+    runs-on: ${{ inputs.system == 'mac-intel' && 'macos-15-intel' || inputs.system == 'mac-apple-silicon' && 'macos-14' || inputs.system == 'windows' && 'windows-latest' || inputs.system == 'linux-arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VNC_PASSWORD: ${{ secrets.VNC_PASSWORD }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check the password secret exists
+        shell: bash
+        run: test -n "$VNC_PASSWORD" || { echo "::error::Add a repository secret named VNC_PASSWORD (exactly 8 letters/numbers)"; exit 1; }
+
+      - name: Download the build
+        shell: bash
+        run: |
+          case "${{ inputs.system }}" in
+            windows) pattern='*x64-setup.exe' ;;
+            mac-intel) pattern='*x64.app.tar.gz' ;;
+            mac-apple-silicon) pattern='*aarch64.app.tar.gz' ;;
+            linux-x64) pattern='*amd64.deb' ;;
+            linux-arm64) pattern='*arm64.deb' ;;
+          esac
+          if [ "$TAG" = latest ]; then TAG=""; fi
+          gh release download $TAG --repo "$GITHUB_REPOSITORY" --pattern "$pattern"
+          ls -la
+
+      - name: Linux - desktop, app and VNC
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb x11vnc fluxbox novnc websockify dbus-x11 gnome-keyring
+          sudo apt-get install -y -qq ./*.deb
+          Xvfb :99 -screen 0 1600x1000x24 &
+          sleep 2
+          export DISPLAY=:99
+          fluxbox &
+          dbus-run-session -- nexus-2-desktop > app.log 2>&1 &
+          x11vnc -display :99 -passwd "$VNC_PASSWORD" -forever -shared -rfbport 5900 -localhost -bg -q
+          echo "WEB=/usr/share/novnc" >> "$GITHUB_ENV"
+          echo "CF=cloudflared-linux-$([ "$(uname -m)" = aarch64 ] && echo arm64 || echo amd64)" >> "$GITHUB_ENV"
+
+      - name: Mac - app and screen sharing
+        if: runner.os == 'macOS'
+        run: |
+          tar xzf *.app.tar.gz
+          open -a "$PWD/N.E.X.U.S. 2.0.app"
+          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
+            -activate -configure -access -on -clientopts -setvnclegacy -vnclegacy yes \
+            -clientopts -setvncpw -vncpw "$VNC_PASSWORD" -restart -agent -privs -all
+          pip3 install --quiet --break-system-packages websockify || pip3 install --quiet websockify
+          git clone --depth 1 https://github.com/novnc/noVNC.git novnc
+          echo "WEB=$PWD/novnc" >> "$GITHUB_ENV"
+          echo "CF=cloudflared-darwin-amd64.tgz" >> "$GITHUB_ENV"
+
+      - name: Windows - install app and VNC
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process (Get-ChildItem *x64-setup.exe)[0].FullName -ArgumentList '/S' -Wait
+          choco install tightvnc -y --no-progress --installargs "SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=1 SET_PASSWORD=1 VALUE_OF_PASSWORD=$env:VNC_PASSWORD SET_USECONTROLAUTHENTICATION=1 VALUE_OF_USECONTROLAUTHENTICATION=1 SET_CONTROLPASSWORD=1 VALUE_OF_CONTROLPASSWORD=$env:VNC_PASSWORD"
+          Start-Process "$env:LOCALAPPDATA\N.E.X.U.S. 2.0\nexus-2-desktop.exe"
+          pip install websockify
+          git clone --depth 1 https://github.com/novnc/noVNC.git novnc
+          "WEB=$PWD\novnc" | Out-File -Append -Encoding ascii $env:GITHUB_ENV
+          "CF=cloudflared-windows-amd64.exe" | Out-File -Append -Encoding ascii $env:GITHUB_ENV
+
+      - name: Open the browser link and wait
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) WSBIN="python -m websockify" ;;
+            macOS) WSBIN="python3 -m websockify" ;;
+            *) WSBIN="websockify" ;;
+          esac
+          $WSBIN --web "$WEB" 6080 localhost:5900 > ws.log 2>&1 &
+          sleep 3
+          case "$CF" in
+            *.tgz) curl -sL -o cf.tgz "https://github.com/cloudflare/cloudflared/releases/latest/download/$CF"; tar xzf cf.tgz; CFBIN=./cloudflared ;;
+            *) curl -sL -o cf "https://github.com/cloudflare/cloudflared/releases/latest/download/$CF"; chmod +x cf; CFBIN=./cf ;;
+          esac
+          $CFBIN tunnel --url http://localhost:6080 --no-autoupdate > cf.log 2>&1 &
+          URL=""
+          for i in $(seq 1 40); do
+            URL=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' cf.log | head -1 || true)
+            [ -n "$URL" ] && break
+            sleep 2
+          done
+          if [ -z "$URL" ]; then echo "::error::No link was created"; cat cf.log; exit 1; fi
+          {
+            echo "## Remote desktop: ${{ inputs.system }}"
+            echo "Open: $URL/vnc.html?autoconnect=1&resize=scale"
+            echo ""
+            echo "Password: the VNC_PASSWORD repository secret. Open for ${{ inputs.minutes }} minutes. Cancel this run to close it."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          sleep $(( ${{ inputs.minutes }} * 60 ))
