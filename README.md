@@ -74,4 +74,4 @@ macOS shows "damaged and can't be opened" for apps that aren't notarized by Appl
 
 ## Releasing an update
 
-Bump the version in `tauri.conf.json`, `Cargo.toml` and `package.json`, push a `v*` tag, and publish the draft release. Installed apps (v0.1.3 and later) then offer "Update now". Updates are signed with the private key in `~/.tauri/nexus-2.key` (also stored as the `TAURI_SIGNING_PRIVATE_KEY` repo secret) — back that file up; without it existing installs can no longer be updated.
+Bump the version in `tauri.conf.json`, `Cargo.toml` and `package.json`, push a `v*` tag, and publish the draft release. Installed apps (v0.1.5 and later) then update themselves silently at the next start; v0.1.3 and v0.1.4, the Windows MSI and Linux .deb/.rpm installs offer "Update now". Updates are signed with the private key in `~/.tauri/nexus-2.key` (also stored as the `TAURI_SIGNING_PRIVATE_KEY` repo secret) — back that file up; without it existing installs can no longer be updated.
