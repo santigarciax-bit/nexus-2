@@ -28,7 +28,7 @@ jobs:
       contents: read
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      TAG: ${{ inputs.tag == 'latest' && '' || inputs.tag }}
+      TAG: ${{ inputs.tag }}
     steps:
       - name: Download the build
         shell: bash
@@ -40,6 +40,7 @@ jobs:
             linux-x64) pattern='*amd64.deb' ;;
             linux-arm64) pattern='*arm64.deb' ;;
           esac
+          if [ "$TAG" = latest ]; then TAG=""; fi
           gh release download $TAG --repo "$GITHUB_REPOSITORY" --pattern "$pattern"
           mkdir -p shots
           ls -la
