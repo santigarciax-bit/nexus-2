@@ -1,0 +1,99 @@
+name: Test on another system
+# Pick a system and a release, and a real machine of that kind starts the app and photographs
+# its screen. Run it from the Actions tab: "Test on another system" -> "Run workflow".
+# The screenshots come back as a download at the bottom of the run page.
+on:
+  workflow_dispatch:
+    inputs:
+      system:
+        description: System to test
+        type: choice
+        default: windows
+        options:
+          - windows
+          - mac-intel
+          - mac-apple-silicon
+          - linux-x64
+          - linux-arm64
+      tag:
+        description: Release to test (latest = the newest published one)
+        type: string
+        default: latest
+
+jobs:
+  test:
+    name: ${{ inputs.system }}
+    runs-on: ${{ inputs.system == 'mac-intel' && 'macos-15-intel' || inputs.system == 'mac-apple-silicon' && 'macos-14' || inputs.system == 'windows' && 'windows-latest' || inputs.system == 'linux-arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ inputs.tag == 'latest' && '' || inputs.tag }}
+    steps:
+      - name: Download the build
+        shell: bash
+        run: |
+          case "${{ inputs.system }}" in
+            windows) pattern='*x64-setup.exe' ;;
+            mac-intel) pattern='*x64.app.tar.gz' ;;
+            mac-apple-silicon) pattern='*aarch64.app.tar.gz' ;;
+            linux-x64) pattern='*amd64.deb' ;;
+            linux-arm64) pattern='*arm64.deb' ;;
+          esac
+          gh release download $TAG --repo "$GITHUB_REPOSITORY" --pattern "$pattern"
+          mkdir -p shots
+          ls -la
+
+      - name: Windows - install, start, photograph
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem *x64-setup.exe)[0].FullName
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $app = "$env:LOCALAPPDATA\N.E.X.U.S. 2.0\nexus-2-desktop.exe"
+          "version: $((Get-Item $app).VersionInfo.ProductVersion)" | Tee-Object shots\system.txt
+          [System.Environment]::OSVersion.VersionString | Tee-Object -Append shots\system.txt
+          Start-Process $app
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          foreach ($t in 4, 10, 20) {
+            Start-Sleep $t
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("shots\after-$t.png")
+          }
+          (Get-Process nexus-2-desktop -ErrorAction SilentlyContinue | Measure-Object).Count | ForEach-Object { "app processes running: $_" } | Tee-Object -Append shots\system.txt
+
+      - name: Mac - start and photograph
+        if: runner.os == 'macOS'
+        run: |
+          tar xzf *.app.tar.gz
+          sw_vers | tee shots/system.txt
+          open -a "$PWD/N.E.X.U.S. 2.0.app"
+          for t in 4 10 20; do
+            sleep $t
+            screencapture -x "shots/after-$t.png" || echo "screencapture failed at $t" | tee -a shots/system.txt
+          done
+          pgrep -fl nexus-2-desktop | tee -a shots/system.txt || echo "app not running" | tee -a shots/system.txt
+
+      - name: Linux - install, start, photograph
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb imagemagick dbus-x11 gnome-keyring
+          sudo apt-get install -y -qq ./*.deb
+          (lsb_release -ds; uname -m) | tee shots/system.txt
+          xvfb-run -a --server-args="-screen 0 1600x1000x24" dbus-run-session -- bash -c '
+            nexus-2-desktop > shots/app.log 2>&1 &
+            for t in 6 10 20; do
+              sleep $t
+              import -window root "shots/after-$t.png" || echo "capture failed at $t"
+            done
+            pgrep -fl nexus-2-desktop || echo "app not running"
+          ' 2>&1 | tee -a shots/system.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ inputs.system }}
+          path: shots
