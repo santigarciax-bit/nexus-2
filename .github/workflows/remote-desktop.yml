@@ -112,6 +112,7 @@ jobs:
             sleep 2
           done
           if [ -z "$URL" ]; then echo "::error::No link was created"; cat cf.log; exit 1; fi
+          echo "::notice title=Remote desktop link::$URL/vnc.html?autoconnect=1&resize=scale"
           {
             echo "## Remote desktop: ${{ inputs.system }}"
             echo "Open: $URL/vnc.html?autoconnect=1&resize=scale"
