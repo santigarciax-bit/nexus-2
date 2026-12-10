@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AudioLines, Blocks, Bot, BrainCircuit, ImageIcon, Cpu, Database, Gauge, LayoutDashboard, ListTodo, LockKeyhole, MessageSquare, MessageSquarePlus, MonitorSmartphone, Network, Send, Settings2, ShieldCheck, Sparkles, Zap } from 'lucide-react';
+import { AudioLines, Blocks, Bot, BrainCircuit, ImageIcon, Cpu, Database, Gauge, LayoutDashboard, ListTodo, LockKeyhole, MessageSquare, MessageSquarePlus, Network, Send, Settings2, ShieldCheck, Sparkles, Zap } from 'lucide-react';
 import { api, errText, inTauri, PROVIDERS, type Conversation, type Mission, type Stats } from './api';
 import Chat from './Chat';
 import Agents from './Agents';
@@ -11,6 +11,7 @@ import Missions from './Missions';
 import Settings from './Settings';
 import UpdateBanner from './UpdateBanner';
 import Feedback from './Feedback';
+import RemoteMenu from './RemoteMenu';
 
 const nav = [['Command center', LayoutDashboard], ['Conversations', MessageSquare], ['Missions', ListTodo], ['Agents', Bot], ['Knowledge base', Database], ['Voice', AudioLines], ['Images', ImageIcon], ['Plug-ins', Blocks], ['Settings', Settings2]] as const;
 type Page = typeof nav[number][0];
@@ -45,7 +46,7 @@ export default function App() {
     <div className="brand"><div className="brand-mark"><Network size={19} /></div><div><b>N.E.X.U.S.</b><span>INTELLIGENCE SYSTEM</span></div></div>
     <div className="nav-label">WORKSPACE</div>
     <nav>{nav.filter(([name]) => !(basic && name === 'Agents')).map(([name, Icon]) => <button key={name} onClick={() => setPage(name)} className={'nav-item ' + (page === name ? 'selected' : '')}><Icon size={17} />{name}{name === 'Missions' && !!stats?.missions_open && <span className="nav-count">{stats.missions_open}</span>}</button>)}</nav>
-    <div className="side-bottom"><button className="nav-item feedback-btn" onClick={() => setFeedback(true)}><MessageSquarePlus size={17} />Feedback</button>{remoteTest && <button className="nav-item feedback-btn" onClick={() => void api.openTestMachines()} title="Open the remote test machine (Windows, Mac or Linux) you can see and click"><MonitorSmartphone size={17} />Remote test</button>}<div className="secure-note"><ShieldCheck size={16} /><div><b>Private by design</b><small>Keys live in Windows Credential Manager</small></div></div></div>
+    <div className="side-bottom"><button className="nav-item feedback-btn" onClick={() => setFeedback(true)}><MessageSquarePlus size={17} />Feedback</button>{remoteTest && <RemoteMenu />}<div className="secure-note"><ShieldCheck size={16} /><div><b>Private by design</b><small>Keys live in Windows Credential Manager</small></div></div></div>
   </aside><main className="main">
     <UpdateBanner />
     {feedback && <Feedback onClose={() => setFeedback(false)} />}

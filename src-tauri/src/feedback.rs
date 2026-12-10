@@ -4,10 +4,16 @@ use super::{connectors, CmdResult};
 /// Where feedback goes.
 const TO: &str = "santi.garciax@icloud.com";
 
-/// Opens the fixed remote test machine link (it forwards to whichever machine is running now).
+/// Opens the fixed remote test machine link for one system (it forwards to the machine of that
+/// kind that is running now). Only these fixed addresses can be opened.
 #[tauri::command]
-pub fn open_test_machines() -> CmdResult<()> {
-    connectors::open_browser("https://santigarciax-bit.github.io/nexus-2/remote.html")
+pub fn open_test_machines(system: Option<String>) -> CmdResult<()> {
+    let page = "https://santigarciax-bit.github.io/nexus-2/remote.html";
+    match system.as_deref() {
+        None | Some("") => connectors::open_browser(page),
+        Some(s @ ("windows" | "mac-intel" | "linux-x64")) => connectors::open_browser(&format!("{page}?system={s}")),
+        Some(_) => Err("Unknown test machine".into()),
+    }
 }
 
 #[tauri::command]

@@ -100,3 +100,12 @@
 .att-chip button{background:transparent;border:0;color:#8d94a6;cursor:pointer;padding:0;display:grid}.att-chip button:hover{color:#fff}
 .att-pending{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 4px}
 .modal .check{font-size:12px;color:#a9b0c4;align-items:flex-start}.modal .check input{margin-top:2px}
+.remote-menu{position:relative}
+.remote-pop{position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:30;padding:6px;border:1px solid #262b3d;border-radius:12px;background:#10131d;box-shadow:0 14px 40px #0009}
+.remote-head{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#7d849a;padding:6px 8px 4px}
+.remote-item{display:flex;flex-direction:column;align-items:flex-start;width:100%;padding:8px 10px;border:0;border-radius:8px;background:none;color:#e7e9f1;font:inherit;text-align:left;cursor:pointer}
+.remote-item:hover,.remote-item:focus-visible{background:#1b1f2e;outline:none}
+.remote-item b{font-size:13px;font-weight:600}.remote-item small{font-size:11px;color:#8b92a8}
+.remote-all{flex-direction:row;font-size:12px;color:#b49bff;border-top:1px solid #1f2333;border-radius:0 0 8px 8px;margin-top:4px}
+.remote-error{font-size:11px;color:#f87171;padding:4px 8px}
+.remote-chev{margin-left:auto;transition:transform .15s}.remote-chev.down{transform:rotate(180deg)}
