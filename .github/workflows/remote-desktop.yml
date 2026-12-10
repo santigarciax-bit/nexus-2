@@ -4,7 +4,7 @@ name: Remote desktop test machine
 #
 # Fixed links (each always sends you to the machine of that kind that is running now):
 #   https://santigarciax-bit.github.io/nexus-2/remote.html?system=windows
-#   https://santigarciax-bit.github.io/nexus-2/remote.html?system=mac-intel
+#   https://santigarciax-bit.github.io/nexus-2/remote.html?system=mac-27
 #   https://santigarciax-bit.github.io/nexus-2/remote.html?system=linux-x64
 # The "Remote desktop link (<system>)" issues hold the current addresses.
 # Password: the VNC_PASSWORD repository secret.
@@ -19,7 +19,7 @@ on:
         description: System to test
         type: choice
         default: linux-x64
-        options: [windows, mac-intel, mac-apple-silicon, linux-x64, linux-arm64]
+        options: [windows, mac-27, mac-intel, mac-apple-silicon, linux-x64, linux-arm64]
       tag:
         description: Release to test (latest = newest published)
         type: string
@@ -36,7 +36,7 @@ on:
 jobs:
   remote:
     name: ${{ inputs.system }}
-    runs-on: ${{ inputs.system == 'mac-intel' && 'macos-15-intel' || inputs.system == 'mac-apple-silicon' && 'macos-14' || inputs.system == 'windows' && 'windows-latest' || inputs.system == 'linux-arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
+    runs-on: ${{ inputs.system == 'mac-27' && 'xcode-27' || inputs.system == 'mac-intel' && 'macos-15-intel' || inputs.system == 'mac-apple-silicon' && 'macos-14' || inputs.system == 'windows' && 'windows-latest' || inputs.system == 'linux-arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
     timeout-minutes: 360
     permissions:
       contents: read
@@ -73,7 +73,7 @@ jobs:
           case "$SYSTEM" in
             windows) pattern='*x64-setup.exe' ;;
             mac-intel) pattern='*x64.app.tar.gz' ;;
-            mac-apple-silicon) pattern='*aarch64.app.tar.gz' ;;
+            mac-apple-silicon|mac-27) pattern='*aarch64.app.tar.gz' ;;
             linux-x64) pattern='*amd64.deb' ;;
             linux-arm64) pattern='*arm64.deb' ;;
           esac
@@ -113,6 +113,31 @@ jobs:
           open -a "$PWD/N.E.X.U.S. 2.0.app"
           open -a Safari https://www.google.com || true
           open -a Terminal || true
+          sw_vers
+          # Screen Sharing needs the screen recording and control permissions, which normally only a
+          # person at the Mac can give; these test machines let them be written directly.
+          for db in "/Library/Application Support/com.apple.TCC/TCC.db" "$HOME/Library/Application Support/com.apple.TCC/TCC.db"; do
+            sudo python3 - "$db" <<'GRANT' || echo "::warning::could not write permissions to $db"
+          import sqlite3, sys, time
+          c = sqlite3.connect(sys.argv[1])
+          cols = [r[1] for r in c.execute("PRAGMA table_info(access)")]
+          now = int(time.time())
+          clients = [("com.apple.screensharing.agent", 0), ("com.apple.RemoteManagementAgent", 0), ("com.apple.screensharing", 0),
+                     ("/System/Library/CoreServices/RemoteManagement/ScreensharingAgent.bundle/Contents/MacOS/ScreensharingAgent", 1),
+                     ("/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/MacOS/ARDAgent", 1),
+                     ("/usr/libexec/screensharingd", 1)]
+          services = ["kTCCServiceScreenCapture", "kTCCServicePostEvent", "kTCCServiceAccessibility", "kTCCServiceListenEvent"]
+          for svc in services:
+              for client, kind in clients:
+                  row = {"service": svc, "client": client, "client_type": kind, "auth_value": 2, "auth_reason": 4,
+                         "auth_version": 1, "flags": 0, "last_modified": now, "indirect_object_identifier": "UNUSED",
+                         "indirect_object_identifier_type": 0, "boot_uuid": "UNUSED", "last_reminded": now}
+                  c.execute("INSERT OR REPLACE INTO access VALUES (" + ",".join("?" * len(cols)) + ")", [row.get(k) for k in cols])
+          c.commit()
+          print("permissions written to", sys.argv[1], "(", len(cols), "columns )")
+          GRANT
+          done
+          sudo killall tccd 2>/dev/null || true
           KS=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart
           sudo $KS -configure -allowAccessFor -allUsers -privs -all
           sudo $KS -configure -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "$VNC_PASSWORD"
@@ -125,7 +150,7 @@ jobs:
           python3 -m pip install --quiet --break-system-packages websockify || python3 -m pip install --quiet websockify
           git clone --depth 1 https://github.com/novnc/noVNC.git novnc
           echo "WEB=$PWD/novnc" >> "$GITHUB_ENV"
-          echo "CF=cloudflared-darwin-amd64.tgz" >> "$GITHUB_ENV"
+          echo "CF=cloudflared-darwin-$([ "$(uname -m)" = arm64 ] && echo arm64 || echo amd64).tgz" >> "$GITHUB_ENV"
 
       - name: Windows - app, browser and VNC
         if: runner.os == 'Windows'
@@ -206,8 +231,9 @@ jobs:
           echo "$LINK" > link/link.txt
           $PY -m pip install --quiet vncdotool websocket-client >/dev/null 2>&1 || $PY -m pip install --quiet --break-system-packages vncdotool websocket-client >/dev/null 2>&1 || true
           sleep 5
+          limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           # 1) the screen is really reachable through the public link (what your browser does)
-          if $PY - "$URL" > link/through-link.txt 2>&1 <<'PYCHECK'
+          if limit 60 $PY - "$URL" > link/through-link.txt 2>&1 <<'PYCHECK'
           import sys, websocket
           url = sys.argv[1].replace("https://", "wss://") + "/websockify"
           ws = websocket.create_connection(url, subprotocols=["binary"], timeout=30)
@@ -218,7 +244,7 @@ jobs:
           PYCHECK
           then echo "through the link: works" >> link/status.txt; else echo "through the link: FAILED" >> link/status.txt; fi
           # 2) the password logs in, and a photo of the screen is taken through it
-          if $PY -c "import sys; from vncdotool.command import vncdo; sys.argv=['vncdo']+sys.argv[1:]; vncdo()" -s localhost::5900 -p "$VNC_PASSWORD" -t 60 capture link/screen.png 2>debug/login-error.txt; then
+          if limit 90 $PY -c "import sys; from vncdotool.command import vncdo; sys.argv=['vncdo']+sys.argv[1:]; vncdo()" -s localhost::5900 -p "$VNC_PASSWORD" -t 60 capture link/screen.png 2>debug/login-error.txt; then
             echo "password login: works" >> link/status.txt
           else
             echo "password login: FAILED" >> link/status.txt

@@ -6,7 +6,7 @@ import { api } from './api';
 // Each item opens the fixed link for that system's always-on test machine.
 const MACHINES: [string, string, string][] = [
   ['windows', 'Windows', 'Windows Server, with Edge'],
-  ['mac-intel', 'macOS', 'macOS 15, with Safari'],
+  ['mac-27', 'macOS', 'macOS 27 (Apple Silicon), with Safari'],
   ['linux-x64', 'Linux', 'Ubuntu, with Chrome'],
 ];
 

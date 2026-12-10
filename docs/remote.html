@@ -31,8 +31,8 @@
 <script>
 const REPO = 'santigarciax-bit/nexus-2';
 const START = 'https://github.com/' + REPO + '/actions/workflows/remote-desktop.yml';
-const NAMES = { 'windows': 'Windows', 'mac-intel': 'macOS', 'linux-x64': 'Linux' };
-const ALIASES = { win: 'windows', windows: 'windows', mac: 'mac-intel', macos: 'mac-intel', 'mac-intel': 'mac-intel', linux: 'linux-x64', 'linux-x64': 'linux-x64' };
+const NAMES = { 'windows': 'Windows', 'mac-27': 'macOS 27', 'linux-x64': 'Linux' };
+const ALIASES = { win: 'windows', windows: 'windows', mac: 'mac-27', macos: 'mac-27', 'mac-27': 'mac-27', 'mac-intel': 'mac-27', linux: 'linux-x64', 'linux-x64': 'linux-x64' };
 const field = (body, key) => (body.match(new RegExp('^[ \\t]*' + key + ':[ \\t]*(\\S.*)$', 'm')) || [])[1];
 const safeLink = link => link && /^https:\/\/[a-z0-9-]+\.(trycloudflare\.com|lhr\.life)\//.test(link);
 
