@@ -24,7 +24,7 @@
 <script>
 const REPO = 'santigarciax-bit/nexus-2';
 const START = 'https://github.com/' + REPO + '/actions/workflows/remote-desktop.yml';
-const field = (body, key) => (body.match(new RegExp('^\s*' + key + ':\s*(\S.*)$', 'm')) || [])[1];
+const field = (body, key) => (body.match(new RegExp('^[ \\t]*' + key + ':[ \\t]*(\\S.*)$', 'm')) || [])[1];
 async function look() {
   const m = document.getElementById('m'), t = document.getElementById('t'), d = document.getElementById('d');
   try {
