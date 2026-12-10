@@ -183,6 +183,9 @@ fn get_settings(state: State<AppState>) -> HashMap<String, String> {
         .map(|k| (k.to_string(), read_setting(&db, k)))
         .collect();
     m.insert("mode".into(), current_mode(&db));
+    // Hidden switch for the developer's own PC: shows the Remote test button. It has no setting in
+    // the app (set_setting refuses it), so it is only on where it was turned on by hand.
+    m.insert("remote_test".into(), read_setting(&db, "remote_test_button"));
     m
 }
 
@@ -1621,7 +1624,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             basic::basic_status,
-            feedback::feedback_address,
+            feedback::open_test_machines, feedback::feedback_address,
             feedback::feedback_send,
             updates::update_check,
             updates::update_install,

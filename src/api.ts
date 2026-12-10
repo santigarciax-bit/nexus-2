@@ -59,6 +59,7 @@ export const api = {
     call<{ conversation_id: number; message: Message }>('send_message', { conversationId, content, provider, agentId, useKnowledge, voice, style: style || null, attachments }),
   attachment: (id: number) => call<string>('get_attachment', { id }),
   feedbackAddress: () => call<string>('feedback_address'),
+  openTestMachines: () => call<void>('open_test_machines'),
   feedbackSend: (subject: string, body: string) => call<void>('feedback_send', { subject, body }),
   agents: () => call<Agent[]>('list_agents'),
   saveAgent: (a: { id: number | null; name: string; role: string; instructions: string; provider: string }) => call<void>('save_agent', a),

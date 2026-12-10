@@ -4,6 +4,12 @@ use super::{connectors, CmdResult};
 /// Where feedback goes.
 const TO: &str = "santi.garciax@icloud.com";
 
+/// Opens the fixed remote test machine link (it forwards to whichever machine is running now).
+#[tauri::command]
+pub fn open_test_machines() -> CmdResult<()> {
+    connectors::open_browser("https://santigarciax-bit.github.io/nexus-2/remote.html")
+}
+
 #[tauri::command]
 pub fn feedback_address() -> String {
     TO.into()
