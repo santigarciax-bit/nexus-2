@@ -54,13 +54,22 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb x11vnc fluxbox novnc websockify dbus-x11 gnome-keyring
+          sudo apt-get install -y -qq xvfb x11vnc fluxbox novnc websockify dbus-x11 gnome-keyring xterm imagemagick
           sudo apt-get install -y -qq ./*.deb
           Xvfb :99 -screen 0 1600x1000x24 &
           sleep 2
           export DISPLAY=:99
           fluxbox &
           dbus-run-session -- nexus-2-desktop > app.log 2>&1 &
+          xterm -geometry 100x30+40+40 &
+          # a web browser (the runner images come with Chrome; fall back to whatever is there)
+          if command -v google-chrome >/dev/null; then
+            google-chrome --no-first-run --no-default-browser-check --password-store=basic --window-size=1300,850 --window-position=120,80 https://www.google.com > browser.log 2>&1 &
+          elif command -v firefox >/dev/null; then
+            firefox https://www.google.com > browser.log 2>&1 &
+          else
+            sudo apt-get install -y -qq chromium-browser && chromium-browser --no-first-run https://www.google.com > browser.log 2>&1 &
+          fi
           x11vnc -display :99 -passwd "$VNC_PASSWORD" -forever -shared -rfbport 5900 -localhost -bg -q
           echo "WEB=/usr/share/novnc" >> "$GITHUB_ENV"
           echo "CF=cloudflared-linux-$([ "$(uname -m)" = aarch64 ] && echo arm64 || echo amd64)" >> "$GITHUB_ENV"
@@ -70,6 +79,7 @@ jobs:
         run: |
           tar xzf *.app.tar.gz
           open -a "$PWD/N.E.X.U.S. 2.0.app"
+          open -a Safari https://www.google.com || true
           sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
             -activate -configure -access -on -clientopts -setvnclegacy -vnclegacy yes \
             -clientopts -setvncpw -vncpw "$VNC_PASSWORD" -restart -agent -privs -all
@@ -85,6 +95,7 @@ jobs:
           Start-Process (Get-ChildItem *x64-setup.exe)[0].FullName -ArgumentList '/S' -Wait
           choco install tightvnc -y --no-progress --installargs "SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=1 SET_PASSWORD=1 VALUE_OF_PASSWORD=$env:VNC_PASSWORD SET_USECONTROLAUTHENTICATION=1 VALUE_OF_USECONTROLAUTHENTICATION=1 SET_CONTROLPASSWORD=1 VALUE_OF_CONTROLPASSWORD=$env:VNC_PASSWORD"
           Start-Process "$env:LOCALAPPDATA\N.E.X.U.S. 2.0\nexus-2-desktop.exe"
+          Start-Process msedge -ArgumentList '--no-first-run','https://www.google.com'
           pip install websockify
           git clone --depth 1 https://github.com/novnc/noVNC.git novnc
           "WEB=$PWD\novnc" | Out-File -Append -Encoding ascii $env:GITHUB_ENV
@@ -134,4 +145,20 @@ jobs:
             echo ""
             echo "Password: the VNC_PASSWORD repository secret. Open for ${{ inputs.minutes }} minutes. Cancel this run to close it."
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          sleep $(( ${{ inputs.minutes }} * 60 ))
+          mkdir -p link
+          echo "$URL/vnc.html?autoconnect=1&resize=scale" > link/link.txt
+          sleep 8
+          case "$RUNNER_OS" in
+            Linux) DISPLAY=:99 import -window root link/screen.png || true ;;
+            macOS) screencapture -x link/screen.png || true ;;
+          esac
+
+      # The link is a download as soon as the machine is ready (no need to wait for the run to end)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remote-link
+          path: link
+
+      - name: Keep the machine open
+        shell: bash
+        run: sleep $(( ${{ inputs.minutes }} * 60 ))
