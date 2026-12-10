@@ -173,6 +173,16 @@ jobs:
           Start-Process "$env:LOCALAPPDATA\N.E.X.U.S. 2.0\nexus-2-desktop.exe"
           Start-Process msedge -ArgumentList '--no-first-run','https://www.google.com'
           Start-Process powershell
+          # for comparison: what the desktop really shows, and which session things run in
+          New-Item -ItemType Directory -Force debug | Out-Null
+          Start-Sleep 8
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("debug\desktop-direct.png")
+          (query session; Get-Process tvnserver, nexus-2-desktop, msedge -ErrorAction SilentlyContinue | Select-Object Name, Id, SessionId | Format-Table | Out-String) | Out-File debug\windows-sessions.txt
+          Get-Content debug\windows-sessions.txt
           python -m pip install --quiet websockify
           git clone --depth 1 https://github.com/novnc/noVNC.git novnc
           "WEB=$PWD\novnc" | Out-File -Append -Encoding ascii $env:GITHUB_ENV
@@ -244,7 +254,7 @@ jobs:
           PYCHECK
           then echo "through the link: works" >> link/status.txt; else echo "through the link: FAILED" >> link/status.txt; fi
           # 2) the password logs in, and a photo of the screen is taken through it
-          if limit 90 $PY -c "import sys; from vncdotool.command import vncdo; sys.argv=['vncdo']+sys.argv[1:]; vncdo()" -s localhost::5900 -p "$VNC_PASSWORD" -t 60 capture link/screen.png 2>debug/login-error.txt; then
+          if limit 90 $PY -c "import sys; from vncdotool.command import vncdo; sys.argv=['vncdo']+sys.argv[1:]; vncdo()" -s localhost::5900 -p "$VNC_PASSWORD" -t 60 pause 6 capture link/screen.png 2>debug/login-error.txt; then
             echo "password login: works" >> link/status.txt
           else
             echo "password login: FAILED" >> link/status.txt
