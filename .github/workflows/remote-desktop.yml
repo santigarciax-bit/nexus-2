@@ -85,22 +85,36 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb x11vnc fluxbox novnc websockify dbus-x11 gnome-keyring xterm imagemagick
+          # a full desktop (XFCE: taskbar, apps menu, file manager, settings)
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            xvfb x11vnc novnc websockify dbus-x11 gnome-keyring at-spi2-core \
+            xfce4 xfce4-terminal xfce4-taskmanager thunar mousepad ristretto xfce4-screenshooter \
+            elementary-xfce-icon-theme fonts-dejavu imagemagick
           sudo apt-get install -y -qq ./*.deb
           Xvfb :99 -screen 0 1600x1000x24 &
           sleep 2
           export DISPLAY=:99
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
-          fluxbox &
-          dbus-run-session -- nexus-2-desktop > app.log 2>&1 &
-          xterm -geometry 100x30+40+40 &
+          # one session bus shared by the desktop and every app on it
+          eval "$(dbus-launch --sh-syntax)"
+          echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> "$GITHUB_ENV"
+          # no screen locking or blanking on a remote test machine
+          mkdir -p ~/.config/autostart
+          for a in xfce4-power-manager light-locker xscreensaver; do printf '[Desktop Entry]\nHidden=true\n' > ~/.config/autostart/$a.desktop; done
+          nohup startxfce4 > xfce.log 2>&1 &
+          sleep 8
+          xset s off -dpms 2>/dev/null || true
+          # desktop icons for the app, the browser and a terminal
+          mkdir -p ~/Desktop
+          for f in /usr/share/applications/*[Nn][Ee][Xx][Uu][Ss]*.desktop /usr/share/applications/google-chrome.desktop /usr/share/applications/xfce4-terminal.desktop; do
+            [ -f "$f" ] && cp "$f" ~/Desktop/ && chmod +x ~/Desktop/"$(basename "$f")" && gio set ~/Desktop/"$(basename "$f")" metadata::xfce-exe-checksum "$(sha256sum ~/Desktop/"$(basename "$f")" | cut -d' ' -f1)" 2>/dev/null || true
+          done
+          nohup nexus-2-desktop > app.log 2>&1 &
           # a web browser (the runner images come with Chrome; fall back to whatever is there)
           if command -v google-chrome >/dev/null; then
-            google-chrome --no-first-run --no-default-browser-check --password-store=basic --window-size=1300,850 --window-position=120,80 https://www.google.com > browser.log 2>&1 &
+            nohup google-chrome --no-first-run --no-default-browser-check --password-store=basic --window-size=1300,850 --window-position=120,80 https://www.google.com > browser.log 2>&1 &
           elif command -v firefox >/dev/null; then
-            firefox https://www.google.com > browser.log 2>&1 &
-          else
-            (sudo apt-get install -y -qq chromium-browser && chromium-browser --no-first-run https://www.google.com) > browser.log 2>&1 &
+            nohup firefox https://www.google.com > browser.log 2>&1 &
           fi
           x11vnc -display :99 -passwd "$VNC_PASSWORD" -forever -shared -rfbport 5900 -localhost -bg -q
           echo "WEB=/usr/share/novnc" >> "$GITHUB_ENV"
@@ -181,7 +195,7 @@ jobs:
           $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("debug\desktop-direct.png")
-          (query session; Get-Process tvnserver, nexus-2-desktop, msedge -ErrorAction SilentlyContinue | Select-Object Name, Id, SessionId | Format-Table | Out-String) | Out-File debug\windows-sessions.txt
+          $(query session; Get-Process tvnserver, nexus-2-desktop, msedge -ErrorAction SilentlyContinue | Select-Object Name, Id, SessionId | Format-Table | Out-String) | Out-File debug\windows-sessions.txt
           Get-Content debug\windows-sessions.txt
           python -m pip install --quiet websockify
           git clone --depth 1 https://github.com/novnc/noVNC.git novnc
