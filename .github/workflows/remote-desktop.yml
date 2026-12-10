@@ -1,8 +1,14 @@
 name: Remote desktop test machine
-# Starts a real machine, installs the chosen release of the app, and gives you a live desktop you
+# Starts a real machine with the app, a web browser and a terminal, and gives you a live desktop you
 # open in your browser and click around in. Run it from Actions -> "Remote desktop test machine".
-# The link shows in the run's Summary. It asks for the VNC_PASSWORD repository secret.
-# Cancel the run to close the machine; it also closes by itself after the chosen minutes.
+#
+# Fixed link: https://santigarciax-bit.github.io/nexus-2/remote.html always sends you to the machine
+# that is running now (the "Remote desktop link" issue holds the current address).
+# Password: the VNC_PASSWORD repository secret.
+#
+# GitHub stops any machine after 6 hours, so with "keep going" on, a fresh machine starts by itself
+# when the time is up (a new machine: anything you left open on the old one is gone).
+# To stop for good, cancel the running run.
 on:
   workflow_dispatch:
     inputs:
@@ -16,25 +22,45 @@ on:
         type: string
         default: latest
       minutes:
-        description: How long to keep the machine open
+        description: Minutes per machine (at most 340; GitHub stops machines after 6 hours)
         type: string
-        default: '30'
+        default: '340'
+      keep_going:
+        description: Start a fresh machine by itself when the time is up
+        type: boolean
+        default: true
 
 jobs:
   remote:
     name: ${{ inputs.system }}
     runs-on: ${{ inputs.system == 'mac-intel' && 'macos-15-intel' || inputs.system == 'mac-apple-silicon' && 'macos-14' || inputs.system == 'windows' && 'windows-latest' || inputs.system == 'linux-arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
-    timeout-minutes: 90
+    timeout-minutes: 360
     permissions:
       contents: read
+      issues: write
+      actions: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       VNC_PASSWORD: ${{ secrets.VNC_PASSWORD }}
       TAG: ${{ inputs.tag }}
+      REPO: ${{ github.repository }}
     steps:
       - name: Check the password secret exists
         shell: bash
         run: test -n "$VNC_PASSWORD" || { echo "::error::Add a repository secret named VNC_PASSWORD (exactly 8 letters/numbers)"; exit 1; }
+
+      - name: Find the link issue
+        shell: bash
+        run: |
+          gh label create remote-desktop --repo "$REPO" --color 8e60f6 --description "Holds the current remote desktop link" 2>/dev/null || true
+          N=$(gh issue list --repo "$REPO" --label remote-desktop --state all --limit 1 --json number --jq '.[0].number // empty')
+          if [ -z "$N" ]; then
+            N=$(gh issue create --repo "$REPO" --label remote-desktop --title "Remote desktop link" --body "STATUS: starting" | grep -o '[0-9]*$')
+          fi
+          echo "ISSUE=$N" >> "$GITHUB_ENV"
+          gh issue edit "$N" --repo "$REPO" --body "STATUS: starting
+          SYSTEM: ${{ inputs.system }}
+          RUN: $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID"
 
       - name: Download the build
         shell: bash
@@ -47,10 +73,10 @@ jobs:
             linux-arm64) pattern='*arm64.deb' ;;
           esac
           if [ "$TAG" = latest ]; then TAG=""; fi
-          gh release download $TAG --repo "$GITHUB_REPOSITORY" --pattern "$pattern"
+          gh release download $TAG --repo "$REPO" --pattern "$pattern"
           ls -la
 
-      - name: Linux - desktop, app and VNC
+      - name: Linux - desktop, app, browser and VNC
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
@@ -59,6 +85,7 @@ jobs:
           Xvfb :99 -screen 0 1600x1000x24 &
           sleep 2
           export DISPLAY=:99
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
           fluxbox &
           dbus-run-session -- nexus-2-desktop > app.log 2>&1 &
           xterm -geometry 100x30+40+40 &
@@ -68,13 +95,13 @@ jobs:
           elif command -v firefox >/dev/null; then
             firefox https://www.google.com > browser.log 2>&1 &
           else
-            sudo apt-get install -y -qq chromium-browser && chromium-browser --no-first-run https://www.google.com > browser.log 2>&1 &
+            (sudo apt-get install -y -qq chromium-browser && chromium-browser --no-first-run https://www.google.com) > browser.log 2>&1 &
           fi
           x11vnc -display :99 -passwd "$VNC_PASSWORD" -forever -shared -rfbport 5900 -localhost -bg -q
           echo "WEB=/usr/share/novnc" >> "$GITHUB_ENV"
           echo "CF=cloudflared-linux-$([ "$(uname -m)" = aarch64 ] && echo arm64 || echo amd64)" >> "$GITHUB_ENV"
 
-      - name: Mac - app and screen sharing
+      - name: Mac - app, browser and screen sharing
         if: runner.os == 'macOS'
         run: |
           tar xzf *.app.tar.gz
@@ -88,7 +115,7 @@ jobs:
           echo "WEB=$PWD/novnc" >> "$GITHUB_ENV"
           echo "CF=cloudflared-darwin-amd64.tgz" >> "$GITHUB_ENV"
 
-      - name: Windows - install app and VNC
+      - name: Windows - app, browser and VNC
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -101,57 +128,81 @@ jobs:
           "WEB=$PWD\novnc" | Out-File -Append -Encoding ascii $env:GITHUB_ENV
           "CF=cloudflared-windows-amd64.exe" | Out-File -Append -Encoding ascii $env:GITHUB_ENV
 
-      - name: Open the browser link and wait
+      - name: Open the link and check it works
         shell: bash
         run: |
           case "$RUNNER_OS" in
-            Windows) WSBIN="python -m websockify" ;;
-            macOS) WSBIN="python3 -m websockify" ;;
-            *) WSBIN="websockify" ;;
+            Windows) PY=python ;;
+            *) PY=python3 ;;
           esac
-          $WSBIN --web "$WEB" 6080 localhost:5900 > ws.log 2>&1 &
+          if [ "$RUNNER_OS" = Linux ]; then WSBIN="websockify"; else WSBIN="$PY -m websockify"; fi
+          nohup $WSBIN --web "$WEB" 6080 localhost:5900 > ws.log 2>&1 &
           sleep 3
           case "$CF" in
             *.tgz) curl -sL -o cf.tgz "https://github.com/cloudflare/cloudflared/releases/latest/download/$CF"; tar xzf cf.tgz; CFBIN=./cloudflared ;;
             *) curl -sL -o cf "https://github.com/cloudflare/cloudflared/releases/latest/download/$CF"; chmod +x cf; CFBIN=./cf ;;
           esac
+          # the page must really load through the link before it is shared
+          works() { for i in $(seq 1 30); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$1/vnc.html")" = 200 ] && return 0; sleep 3; done; return 1; }
           URL=""
           # Cloudflare's free tunnel is sometimes rate limited, so try it a few times, then fall back to localhost.run
           for attempt in 1 2 3; do
-            $CFBIN tunnel --url http://localhost:6080 --no-autoupdate > cf.log 2>&1 &
+            nohup $CFBIN tunnel --url http://localhost:6080 --no-autoupdate > cf.log 2>&1 &
             CFPID=$!
             for i in $(seq 1 12); do
               URL=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' cf.log | head -1 || true)
               [ -n "$URL" ] && break
               sleep 2
             done
-            [ -n "$URL" ] && break
+            if [ -n "$URL" ] && works "$URL"; then break; fi
+            URL=""
             kill $CFPID 2>/dev/null || true
             sleep 10
           done
           if [ -z "$URL" ]; then
-            ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -R 80:localhost:6080 nokey@localhost.run > lhr.log 2>&1 &
+            nohup ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -R 80:localhost:6080 nokey@localhost.run > lhr.log 2>&1 &
             for i in $(seq 1 20); do
               URL=$(grep -o 'https://[a-z0-9]*\.lhr\.life' lhr.log | head -1 || true)
               [ -n "$URL" ] && break
               sleep 2
             done
+            if [ -n "$URL" ] && ! works "$URL"; then URL=""; fi
           fi
-          if [ -z "$URL" ]; then echo "::error::No link was created"; cat cf.log lhr.log 2>/dev/null; exit 1; fi
-          echo "::notice title=Remote desktop link::$URL/vnc.html?autoconnect=1&resize=scale"
+          if [ -z "$URL" ]; then
+            echo "::error::No working link was created"; cat cf.log lhr.log 2>/dev/null
+            gh issue edit "$ISSUE" --repo "$REPO" --body "STATUS: failed
+          RUN: $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID"
+            exit 1
+          fi
+          LINK="$URL/vnc.html?autoconnect=1&resize=scale&reconnect=1"
+          mkdir -p link
+          echo "$LINK" > link/link.txt
+          # log in with the password the way your browser will, and photograph the screen through it
+          $PY -m pip install --quiet vncdotool >/dev/null 2>&1 || $PY -m pip install --quiet --break-system-packages vncdotool >/dev/null 2>&1 || true
+          sleep 5
+          if $PY -c "import sys; from vncdotool.command import vncdo; sys.argv=['vncdo']+sys.argv[1:]; vncdo()" -s localhost::5900 -p "$VNC_PASSWORD" -t 60 capture link/screen.png 2>link/login-error.txt; then
+            echo "password login: works" > link/status.txt
+          else
+            echo "password login: FAILED" > link/status.txt
+          fi
+          cat link/status.txt
+          MIN=${{ inputs.minutes }}; [ "$MIN" -gt 340 ] 2>/dev/null && MIN=340
+          echo "MIN=$MIN" >> "$GITHUB_ENV"
+          ENDS=$(date -u -d "+$MIN minutes" '+%H:%M UTC' 2>/dev/null || date -u -v+${MIN}M '+%H:%M UTC')
+          gh issue edit "$ISSUE" --repo "$REPO" --body "STATUS: running
+          SYSTEM: ${{ inputs.system }}
+          LINK: $LINK
+          ENDS: $ENDS
+          RUN: $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID"
+          echo "::notice title=Remote desktop link::$LINK"
           {
             echo "## Remote desktop: ${{ inputs.system }}"
-            echo "Open: $URL/vnc.html?autoconnect=1&resize=scale"
+            echo "Open: $LINK"
             echo ""
-            echo "Password: the VNC_PASSWORD repository secret. Open for ${{ inputs.minutes }} minutes. Cancel this run to close it."
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-          mkdir -p link
-          echo "$URL/vnc.html?autoconnect=1&resize=scale" > link/link.txt
-          sleep 8
-          case "$RUNNER_OS" in
-            Linux) DISPLAY=:99 import -window root link/screen.png || true ;;
-            macOS) screencapture -x link/screen.png || true ;;
-          esac
+            echo "Or always: https://santigarciax-bit.github.io/nexus-2/remote.html"
+            echo ""
+            echo "Password: the VNC_PASSWORD repository secret. Open until $ENDS. Cancel this run to close it."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # The link is a download as soon as the machine is ready (no need to wait for the run to end)
       - uses: actions/upload-artifact@v4
@@ -161,4 +212,20 @@ jobs:
 
       - name: Keep the machine open
         shell: bash
-        run: sleep $(( ${{ inputs.minutes }} * 60 ))
+        run: sleep $(( MIN * 60 ))
+
+      - name: Start a fresh machine
+        if: success() && inputs.keep_going
+        shell: bash
+        run: |
+          gh issue edit "$ISSUE" --repo "$REPO" --body "STATUS: starting
+          SYSTEM: ${{ inputs.system }}"
+          gh workflow run remote-desktop.yml --repo "$REPO" --ref "$GITHUB_REF_NAME" \
+            -f system=${{ inputs.system }} -f tag=${{ inputs.tag }} -f minutes=${{ inputs.minutes }} -f keep_going=true
+
+      - name: Mark the link as closed
+        if: cancelled() || failure() || !inputs.keep_going
+        shell: bash
+        run: |
+          gh issue edit "$ISSUE" --repo "$REPO" --body "STATUS: stopped
+          RUN: $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID" || true
