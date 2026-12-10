@@ -2,8 +2,11 @@ name: Remote desktop test machine
 # Starts a real machine with the app, a web browser and a terminal, and gives you a live desktop you
 # open in your browser and click around in. Run it from Actions -> "Remote desktop test machine".
 #
-# Fixed link: https://santigarciax-bit.github.io/nexus-2/remote.html always sends you to the machine
-# that is running now (the "Remote desktop link" issue holds the current address).
+# Fixed links (each always sends you to the machine of that kind that is running now):
+#   https://santigarciax-bit.github.io/nexus-2/remote.html?system=windows
+#   https://santigarciax-bit.github.io/nexus-2/remote.html?system=mac-intel
+#   https://santigarciax-bit.github.io/nexus-2/remote.html?system=linux-x64
+# The "Remote desktop link (<system>)" issues hold the current addresses.
 # Password: the VNC_PASSWORD repository secret.
 #
 # GitHub stops any machine after 6 hours, so with "keep going" on, a fresh machine starts by itself
@@ -44,28 +47,30 @@ jobs:
       VNC_PASSWORD: ${{ secrets.VNC_PASSWORD }}
       TAG: ${{ inputs.tag }}
       REPO: ${{ github.repository }}
+      SYSTEM: ${{ inputs.system }}
     steps:
       - name: Check the password secret exists
         shell: bash
         run: test -n "$VNC_PASSWORD" || { echo "::error::Add a repository secret named VNC_PASSWORD (exactly 8 letters/numbers)"; exit 1; }
 
-      - name: Find the link issue
+      - name: Find the link issue for this system
         shell: bash
         run: |
-          gh label create remote-desktop --repo "$REPO" --color 8e60f6 --description "Holds the current remote desktop link" 2>/dev/null || true
-          N=$(gh issue list --repo "$REPO" --label remote-desktop --state all --limit 1 --json number --jq '.[0].number // empty')
+          LABEL="remote-desktop-$SYSTEM"
+          gh label create "$LABEL" --repo "$REPO" --color 8e60f6 --description "Holds the current $SYSTEM remote desktop link" 2>/dev/null || true
+          N=$(gh issue list --repo "$REPO" --label "$LABEL" --state all --limit 1 --json number --jq '.[0].number // empty')
           if [ -z "$N" ]; then
-            N=$(gh issue create --repo "$REPO" --label remote-desktop --title "Remote desktop link" --body "STATUS: starting" | grep -o '[0-9]*$')
+            N=$(gh issue create --repo "$REPO" --label "$LABEL" --title "Remote desktop link ($SYSTEM)" --body "STATUS: starting" | grep -o '[0-9]*$')
           fi
           echo "ISSUE=$N" >> "$GITHUB_ENV"
           gh issue edit "$N" --repo "$REPO" --body "STATUS: starting
-          SYSTEM: ${{ inputs.system }}
+          SYSTEM: $SYSTEM
           RUN: $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID"
 
       - name: Download the build
         shell: bash
         run: |
-          case "${{ inputs.system }}" in
+          case "$SYSTEM" in
             windows) pattern='*x64-setup.exe' ;;
             mac-intel) pattern='*x64.app.tar.gz' ;;
             mac-apple-silicon) pattern='*aarch64.app.tar.gz' ;;
@@ -107,10 +112,17 @@ jobs:
           tar xzf *.app.tar.gz
           open -a "$PWD/N.E.X.U.S. 2.0.app"
           open -a Safari https://www.google.com || true
-          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
-            -activate -configure -access -on -clientopts -setvnclegacy -vnclegacy yes \
-            -clientopts -setvncpw -vncpw "$VNC_PASSWORD" -restart -agent -privs -all
-          pip3 install --quiet --break-system-packages websockify || pip3 install --quiet websockify
+          open -a Terminal || true
+          KS=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart
+          sudo $KS -configure -allowAccessFor -allUsers -privs -all
+          sudo $KS -configure -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "$VNC_PASSWORD"
+          sudo $KS -activate -configure -access -on -privs -all -restart -agent -console
+          # make sure the Screen Sharing service itself is on too
+          sudo launchctl enable system/com.apple.screensharing || true
+          sudo launchctl bootstrap system /System/Library/LaunchDaemons/com.apple.screensharing.plist 2>/dev/null || true
+          sleep 5
+          (nc -z localhost 5900 && echo "screen sharing is listening on 5900") || echo "::warning::nothing listening on 5900 yet"
+          python3 -m pip install --quiet --break-system-packages websockify || python3 -m pip install --quiet websockify
           git clone --depth 1 https://github.com/novnc/noVNC.git novnc
           echo "WEB=$PWD/novnc" >> "$GITHUB_ENV"
           echo "CF=cloudflared-darwin-amd64.tgz" >> "$GITHUB_ENV"
@@ -120,10 +132,18 @@ jobs:
         shell: pwsh
         run: |
           Start-Process (Get-ChildItem *x64-setup.exe)[0].FullName -ArgumentList '/S' -Wait
-          choco install tightvnc -y --no-progress --installargs "SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=1 SET_PASSWORD=1 VALUE_OF_PASSWORD=$env:VNC_PASSWORD SET_USECONTROLAUTHENTICATION=1 VALUE_OF_USECONTROLAUTHENTICATION=1 SET_CONTROLPASSWORD=1 VALUE_OF_CONTROLPASSWORD=$env:VNC_PASSWORD"
+          $p = $env:VNC_PASSWORD
+          choco install tightvnc -y --no-progress --installargs "SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=1 SET_PASSWORD=1 VALUE_OF_PASSWORD=$p SET_USECONTROLAUTHENTICATION=1 VALUE_OF_USECONTROLAUTHENTICATION=1 SET_CONTROLPASSWORD=1 VALUE_OF_CONTROLPASSWORD=$p SET_ALLOWLOOPBACK=1 VALUE_OF_ALLOWLOOPBACK=1"
+          # TightVNC refuses connections from the machine itself unless told otherwise; the link comes in that way
+          Set-ItemProperty -Path 'HKLM:\SOFTWARE\TightVNC\Server' -Name AllowLoopback -Value 1 -Type DWord -ErrorAction SilentlyContinue
+          Set-ItemProperty -Path 'HKLM:\SOFTWARE\TightVNC\Server' -Name LoopbackOnly -Value 0 -Type DWord -ErrorAction SilentlyContinue
+          Restart-Service tvnserver -ErrorAction SilentlyContinue
+          Start-Sleep 3
+          "VNC listening: " + [bool](Get-NetTCPConnection -LocalPort 5900 -State Listen -ErrorAction SilentlyContinue)
           Start-Process "$env:LOCALAPPDATA\N.E.X.U.S. 2.0\nexus-2-desktop.exe"
           Start-Process msedge -ArgumentList '--no-first-run','https://www.google.com'
-          pip install websockify
+          Start-Process powershell
+          python -m pip install --quiet websockify
           git clone --depth 1 https://github.com/novnc/noVNC.git novnc
           "WEB=$PWD\novnc" | Out-File -Append -Encoding ascii $env:GITHUB_ENV
           "CF=cloudflared-windows-amd64.exe" | Out-File -Append -Encoding ascii $env:GITHUB_ENV
@@ -135,8 +155,9 @@ jobs:
             Windows) PY=python ;;
             *) PY=python3 ;;
           esac
+          mkdir -p link debug
           if [ "$RUNNER_OS" = Linux ]; then WSBIN="websockify"; else WSBIN="$PY -m websockify"; fi
-          nohup $WSBIN --web "$WEB" 6080 localhost:5900 > ws.log 2>&1 &
+          nohup $WSBIN --web "$WEB" 6080 localhost:5900 > debug/ws.log 2>&1 &
           sleep 3
           case "$CF" in
             *.tgz) curl -sL -o cf.tgz "https://github.com/cloudflare/cloudflared/releases/latest/download/$CF"; tar xzf cf.tgz; CFBIN=./cloudflared ;;
@@ -147,10 +168,10 @@ jobs:
           URL=""
           # Cloudflare's free tunnel is sometimes rate limited, so try it a few times, then fall back to localhost.run
           for attempt in 1 2 3; do
-            nohup $CFBIN tunnel --url http://localhost:6080 --no-autoupdate > cf.log 2>&1 &
+            nohup $CFBIN tunnel --url http://localhost:6080 --no-autoupdate > debug/cf.log 2>&1 &
             CFPID=$!
             for i in $(seq 1 12); do
-              URL=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' cf.log | head -1 || true)
+              URL=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' debug/cf.log | head -1 || true)
               [ -n "$URL" ] && break
               sleep 2
             done
@@ -160,55 +181,71 @@ jobs:
             sleep 10
           done
           if [ -z "$URL" ]; then
-            nohup ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -R 80:localhost:6080 nokey@localhost.run > lhr.log 2>&1 &
+            nohup ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -R 80:localhost:6080 nokey@localhost.run > debug/lhr.log 2>&1 &
             for i in $(seq 1 20); do
-              URL=$(grep -o 'https://[a-z0-9]*\.lhr\.life' lhr.log | head -1 || true)
+              URL=$(grep -o 'https://[a-z0-9]*\.lhr\.life' debug/lhr.log | head -1 || true)
               [ -n "$URL" ] && break
               sleep 2
             done
             if [ -n "$URL" ] && ! works "$URL"; then URL=""; fi
           fi
-          if [ -z "$URL" ]; then
-            echo "::error::No working link was created"; cat cf.log lhr.log 2>/dev/null
+          fail() {
+            echo "::error::$1"
             gh issue edit "$ISSUE" --repo "$REPO" --body "STATUS: failed
+          SYSTEM: $SYSTEM
           RUN: $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID"
             exit 1
-          fi
+          }
+          [ -n "$URL" ] || fail "No working link was created"
           LINK="$URL/vnc.html?autoconnect=1&resize=scale&reconnect=1"
-          mkdir -p link
           echo "$LINK" > link/link.txt
-          # log in with the password the way your browser will, and photograph the screen through it
-          $PY -m pip install --quiet vncdotool >/dev/null 2>&1 || $PY -m pip install --quiet --break-system-packages vncdotool >/dev/null 2>&1 || true
+          $PY -m pip install --quiet vncdotool websocket-client >/dev/null 2>&1 || $PY -m pip install --quiet --break-system-packages vncdotool websocket-client >/dev/null 2>&1 || true
           sleep 5
-          if $PY -c "import sys; from vncdotool.command import vncdo; sys.argv=['vncdo']+sys.argv[1:]; vncdo()" -s localhost::5900 -p "$VNC_PASSWORD" -t 60 capture link/screen.png 2>link/login-error.txt; then
-            echo "password login: works" > link/status.txt
+          # 1) the screen is really reachable through the public link (what your browser does)
+          if $PY - "$URL" > link/through-link.txt 2>&1 <<'PYCHECK'
+          import sys, websocket
+          url = sys.argv[1].replace("https://", "wss://") + "/websockify"
+          ws = websocket.create_connection(url, subprotocols=["binary"], timeout=30)
+          data = ws.recv()
+          data = data if isinstance(data, bytes) else data.encode()
+          print("screen server answered through the link:", data[:12])
+          sys.exit(0 if data.startswith(b"RFB") else 1)
+          PYCHECK
+          then echo "through the link: works" >> link/status.txt; else echo "through the link: FAILED" >> link/status.txt; fi
+          # 2) the password logs in, and a photo of the screen is taken through it
+          if $PY -c "import sys; from vncdotool.command import vncdo; sys.argv=['vncdo']+sys.argv[1:]; vncdo()" -s localhost::5900 -p "$VNC_PASSWORD" -t 60 capture link/screen.png 2>debug/login-error.txt; then
+            echo "password login: works" >> link/status.txt
           else
-            echo "password login: FAILED" > link/status.txt
+            echo "password login: FAILED" >> link/status.txt
           fi
-          cat link/status.txt
+          cat link/status.txt link/through-link.txt
+          grep -q FAILED link/status.txt && fail "The machine is not usable yet: $(tr '\n' ' ' < link/status.txt)"
           MIN=${{ inputs.minutes }}; [ "$MIN" -gt 340 ] 2>/dev/null && MIN=340
           echo "MIN=$MIN" >> "$GITHUB_ENV"
           ENDS=$(date -u -d "+$MIN minutes" '+%H:%M UTC' 2>/dev/null || date -u -v+${MIN}M '+%H:%M UTC')
           gh issue edit "$ISSUE" --repo "$REPO" --body "STATUS: running
-          SYSTEM: ${{ inputs.system }}
+          SYSTEM: $SYSTEM
           LINK: $LINK
           ENDS: $ENDS
           RUN: $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID"
           echo "::notice title=Remote desktop link::$LINK"
           {
-            echo "## Remote desktop: ${{ inputs.system }}"
+            echo "## Remote desktop: $SYSTEM"
             echo "Open: $LINK"
             echo ""
-            echo "Or always: https://santigarciax-bit.github.io/nexus-2/remote.html"
+            echo "Or always: https://santigarciax-bit.github.io/nexus-2/remote.html?system=$SYSTEM"
             echo ""
             echo "Password: the VNC_PASSWORD repository secret. Open until $ENDS. Cancel this run to close it."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # The link is a download as soon as the machine is ready (no need to wait for the run to end)
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: remote-link
-          path: link
+          path: |
+            link
+            debug
 
       - name: Keep the machine open
         shell: bash
@@ -219,13 +256,17 @@ jobs:
         shell: bash
         run: |
           gh issue edit "$ISSUE" --repo "$REPO" --body "STATUS: starting
-          SYSTEM: ${{ inputs.system }}"
+          SYSTEM: $SYSTEM"
           gh workflow run remote-desktop.yml --repo "$REPO" --ref "$GITHUB_REF_NAME" \
-            -f system=${{ inputs.system }} -f tag=${{ inputs.tag }} -f minutes=${{ inputs.minutes }} -f keep_going=true
+            -f system=$SYSTEM -f tag=${{ inputs.tag }} -f minutes=${{ inputs.minutes }} -f keep_going=true
 
       - name: Mark the link as closed
-        if: cancelled() || failure() || !inputs.keep_going
+        if: always() && env.ISSUE != '' && (cancelled() || failure() || !inputs.keep_going)
         shell: bash
         run: |
+          # a failed start already says "failed"; only overwrite when the machine was stopped
+          CUR=$(gh issue view "$ISSUE" --repo "$REPO" --json body --jq .body | head -1)
+          [ "$CUR" = "STATUS: failed" ] && exit 0
           gh issue edit "$ISSUE" --repo "$REPO" --body "STATUS: stopped
+          SYSTEM: $SYSTEM
           RUN: $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID" || true

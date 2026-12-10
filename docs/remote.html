@@ -7,53 +7,85 @@
 <title>Remote test machine</title>
 <style>
   body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0d14;color:#e8eaf2;font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
-  main{max-width:440px;padding:32px;text-align:center}
+  main{width:min(460px,90vw);padding:32px;text-align:center}
   h1{font-size:20px;margin:0 0 8px}
   p{color:#a9b0c4;margin:6px 0}
   a{color:#b49bff}
   .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#6b7280;margin-right:8px;vertical-align:middle}
-  .running .dot{background:#34d399}.starting .dot{background:#fbbf24;animation:p 1s infinite alternate}
+  .running .dot,.row.running .dot{background:#34d399}
+  .starting .dot,.row.starting .dot{background:#fbbf24;animation:p 1s infinite alternate}
+  .failed .dot,.row.failed .dot{background:#f87171}
   @keyframes p{to{opacity:.3}}
+  .list{margin-top:18px;display:grid;gap:10px;text-align:left}
+  .row{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border:1px solid #23283a;border-radius:10px;background:#11141f;color:#e8eaf2;text-decoration:none}
+  .row:hover{border-color:#8e60f6}
+  .row small{color:#a9b0c4}
 </style>
 </head>
 <body>
 <main id="m">
   <h1><span class="dot"></span><span id="t">Looking for the test machine…</span></h1>
   <p id="d"></p>
+  <div class="list" id="list"></div>
 </main>
 <script>
 const REPO = 'santigarciax-bit/nexus-2';
 const START = 'https://github.com/' + REPO + '/actions/workflows/remote-desktop.yml';
+const NAMES = { 'windows': 'Windows', 'mac-intel': 'macOS', 'linux-x64': 'Linux' };
+const ALIASES = { win: 'windows', windows: 'windows', mac: 'mac-intel', macos: 'mac-intel', 'mac-intel': 'mac-intel', linux: 'linux-x64', 'linux-x64': 'linux-x64' };
 const field = (body, key) => (body.match(new RegExp('^[ \\t]*' + key + ':[ \\t]*(\\S.*)$', 'm')) || [])[1];
-async function look() {
-  const m = document.getElementById('m'), t = document.getElementById('t'), d = document.getElementById('d');
+const safeLink = link => link && /^https:\/\/[a-z0-9-]+\.(trycloudflare\.com|lhr\.life)\//.test(link);
+
+async function machine(system) {
+  const r = await fetch('https://api.github.com/repos/' + REPO + '/issues?labels=remote-desktop-' + system + '&state=all&per_page=1', { cache: 'no-store' });
+  if (!r.ok) throw new Error('GitHub said ' + r.status);
+  const issue = (await r.json())[0];
+  const body = (issue && issue.body) || '';
+  return { status: field(body, 'STATUS') || 'stopped', link: field(body, 'LINK'), ends: field(body, 'ENDS') };
+}
+
+const asked = ALIASES[(new URLSearchParams(location.search).get('system') || '').toLowerCase()];
+const m = document.getElementById('m'), t = document.getElementById('t'), d = document.getElementById('d'), list = document.getElementById('list');
+
+async function one(system) {
+  const name = NAMES[system];
   try {
-    const r = await fetch('https://api.github.com/repos/' + REPO + '/issues?labels=remote-desktop&state=all&per_page=1', { cache: 'no-store' });
-    const issue = (await r.json())[0];
-    const body = (issue && issue.body) || '';
-    const status = field(body, 'STATUS') || 'stopped';
-    const link = field(body, 'LINK');
-    m.className = status;
-    if (status === 'running' && link && /^https:\/\/[a-z0-9-]+\.(trycloudflare\.com|lhr\.life)\//.test(link)) {
-      t.textContent = 'Opening the test machine…';
-      d.innerHTML = 'Running ' + (field(body, 'SYSTEM') || '') + ' until ' + (field(body, 'ENDS') || '?') + '. If nothing happens, <a href="' + link + '">open it here</a>.';
-      location.replace(link);
+    const x = await machine(system);
+    m.className = x.status;
+    if (x.status === 'running' && safeLink(x.link)) {
+      t.textContent = 'Opening the ' + name + ' test machine…';
+      d.innerHTML = 'Running until ' + (x.ends || '?') + '. If nothing happens, <a href="' + x.link + '">open it here</a>.';
+      location.replace(x.link);
       return;
     }
-    if (status === 'starting') {
-      t.textContent = 'A test machine is starting';
-      d.textContent = 'This takes about 2–3 minutes. This page opens it by itself when it is ready.';
+    if (x.status === 'starting') {
+      t.textContent = 'The ' + name + ' test machine is starting';
+      d.textContent = 'This takes about 2–5 minutes. This page opens it by itself when it is ready.';
     } else {
-      t.textContent = status === 'failed' ? 'The last test machine failed to start' : 'No test machine is running';
-      d.innerHTML = '<a href="' + START + '">Start one on GitHub</a> (Run workflow), then come back here.';
+      t.textContent = x.status === 'failed' ? 'The ' + name + ' test machine failed to start' : 'No ' + name + ' test machine is running';
+      d.innerHTML = '<a href="' + START + '">Start one on GitHub</a> (Run workflow, system: ' + system + '), then come back here.';
     }
   } catch (e) {
     t.textContent = 'Could not check right now';
     d.textContent = 'Trying again shortly…';
   }
-  setTimeout(look, 15000);
+  setTimeout(() => one(system), 15000);
 }
-look();
+
+async function all() {
+  t.textContent = 'Remote test machines';
+  d.textContent = 'Pick one to open it.';
+  const rows = await Promise.all(Object.keys(NAMES).map(async s => {
+    let x = { status: 'unknown' };
+    try { x = await machine(s); } catch (e) {}
+    const label = { running: 'Running', starting: 'Starting…', failed: 'Failed to start', stopped: 'Not running', unknown: '?' }[x.status] || x.status;
+    return '<a class="row ' + x.status + '" href="?system=' + s + '"><span><span class="dot"></span>' + NAMES[s] + '</span><small>' + label + '</small></a>';
+  }));
+  list.innerHTML = rows.join('');
+  setTimeout(all, 20000);
+}
+
+asked ? one(asked) : all();
 </script>
 </body>
 </html>
