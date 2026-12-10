@@ -134,11 +134,16 @@ jobs:
           Start-Process (Get-ChildItem *x64-setup.exe)[0].FullName -ArgumentList '/S' -Wait
           $p = $env:VNC_PASSWORD
           choco install tightvnc -y --no-progress --installargs "SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=1 SET_PASSWORD=1 VALUE_OF_PASSWORD=$p SET_USECONTROLAUTHENTICATION=1 VALUE_OF_USECONTROLAUTHENTICATION=1 SET_CONTROLPASSWORD=1 VALUE_OF_CONTROLPASSWORD=$p SET_ALLOWLOOPBACK=1 VALUE_OF_ALLOWLOOPBACK=1"
+          # As a background service TightVNC only sees a black screen here, so run it inside the
+          # logged-in desktop instead, with the same settings (password included) copied over.
+          Stop-Service tvnserver -ErrorAction SilentlyContinue
+          Set-Service tvnserver -StartupType Disabled -ErrorAction SilentlyContinue
+          reg copy "HKLM\SOFTWARE\TightVNC\Server" "HKCU\Software\TightVNC\Server" /s /f
           # TightVNC refuses connections from the machine itself unless told otherwise; the link comes in that way
-          Set-ItemProperty -Path 'HKLM:\SOFTWARE\TightVNC\Server' -Name AllowLoopback -Value 1 -Type DWord -ErrorAction SilentlyContinue
-          Set-ItemProperty -Path 'HKLM:\SOFTWARE\TightVNC\Server' -Name LoopbackOnly -Value 0 -Type DWord -ErrorAction SilentlyContinue
-          Restart-Service tvnserver -ErrorAction SilentlyContinue
-          Start-Sleep 3
+          Set-ItemProperty -Path 'HKCU:\Software\TightVNC\Server' -Name AllowLoopback -Value 1 -Type DWord
+          Set-ItemProperty -Path 'HKCU:\Software\TightVNC\Server' -Name LoopbackOnly -Value 0 -Type DWord
+          Start-Process "$env:ProgramFiles\TightVNC\tvnserver.exe" -ArgumentList '-run'
+          Start-Sleep 4
           "VNC listening: " + [bool](Get-NetTCPConnection -LocalPort 5900 -State Listen -ErrorAction SilentlyContinue)
           Start-Process "$env:LOCALAPPDATA\N.E.X.U.S. 2.0\nexus-2-desktop.exe"
           Start-Process msedge -ArgumentList '--no-first-run','https://www.google.com'
