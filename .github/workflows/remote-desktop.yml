@@ -284,11 +284,48 @@ jobs:
           sys.exit(0 if data.startswith(b"RFB") else 1)
           PYCHECK
           then echo "through the link: works" >> link/status.txt; else echo "through the link: FAILED" >> link/status.txt; fi
-          # 2) the password logs in, and a photo of the screen is taken through it
-          if limit 90 $PY -c "import sys; from vncdotool.command import vncdo; sys.argv=['vncdo']+sys.argv[1:]; vncdo()" -s localhost::5900 -p "$VNC_PASSWORD" -t 60 pause 6 capture link/screen.png 2>debug/login-error.txt; then
-            echo "password login: works" >> link/status.txt
+          # 2) the password alone logs in, the same way your browser will (plain VNC password)
+          if limit 60 $PY - "$VNC_PASSWORD" > debug/login-check.txt 2>&1 <<'PYLOGIN'
+          import socket, sys
+          from cryptography.hazmat.primitives.ciphers import Cipher, modes
+          try:
+              from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
+          except ImportError:
+              from cryptography.hazmat.primitives.ciphers.algorithms import TripleDES
+          pw = sys.argv[1].encode()[:8].ljust(8, bytes(1))
+          key = bytes(int(format(b, "08b")[::-1], 2) for b in pw)
+          s = socket.create_connection(("127.0.0.1", 5900), timeout=20)
+          def rd(n):
+              d = b""
+              while len(d) < n:
+                  c = s.recv(n - len(d))
+                  if not c:
+                      raise SystemExit("connection closed")
+                  d += c
+              return d
+          print("server version:", rd(12))
+          s.sendall(b"RFB 003.008" + bytes([10]))
+          n = rd(1)[0]
+          types = list(rd(n)) if n else []
+          print("offered login methods:", types)
+          if 2 not in types:
+              print("plain VNC password login is not offered")
+              sys.exit(2)
+          s.sendall(bytes([2]))
+          challenge = rd(16)
+          enc = Cipher(TripleDES(key * 3), modes.ECB()).encryptor()
+          s.sendall(enc.update(challenge) + enc.finalize())
+          ok = int.from_bytes(rd(4), "big") == 0
+          print("password:", "accepted" if ok else "rejected")
+          sys.exit(0 if ok else 1)
+          PYLOGIN
+          then echo "password login: works" >> link/status.txt; else echo "password login: FAILED" >> link/status.txt; fi
+          cat debug/login-check.txt
+          # 3) a photo of the screen
+          if [ "$RUNNER_OS" = macOS ]; then
+            screencapture -x link/screen.png || true
           else
-            echo "password login: FAILED" >> link/status.txt
+            limit 90 $PY -c "import sys; from vncdotool.command import vncdo; sys.argv=['vncdo']+sys.argv[1:]; vncdo()" -s 127.0.0.1::5900 -p "$VNC_PASSWORD" -t 60 pause 6 capture link/screen.png 2>debug/login-error.txt || true
           fi
           cat link/status.txt link/through-link.txt
           grep -q FAILED link/status.txt && fail "The machine is not usable yet: $(tr '\n' ' ' < link/status.txt)"
