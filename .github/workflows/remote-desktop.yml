@@ -324,7 +324,7 @@ jobs:
             echo "trying the backup tunnel"
             nohup ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -R 80:127.0.0.1:6080 nokey@localhost.run > debug/lhr.log 2>&1 &
             for i in $(seq 1 20); do
-              URL=$(grep -o 'https://[a-z0-9]*\.lhr\.life' debug/lhr.log | head -1 || true)
+              URL=$(grep -oE 'https://[a-z0-9.-]+\.lhr\.life' debug/lhr.log | head -1 || true)
               [ -n "$URL" ] && break
               sleep 2
             done
@@ -464,9 +464,17 @@ jobs:
             local log="debug/cf-repair-$N.log" url=""
             nohup $CFBIN tunnel --url http://127.0.0.1:6080 --no-autoupdate > "$log" 2>&1 &
             CFPID=$!
-            for i in $(seq 1 15); do url=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$log" | head -1 || true); [ -n "$url" ] && break; sleep 2; done
-            for i in $(seq 1 20); do grep -q 'Registered tunnel connection' "$log" && break; sleep 2; done
-            if [ -z "$url" ] || ! works "$url"; then echo "the new tunnel does not work either"; return 1; fi
+            for i in $(seq 1 15); do url=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$log" | head -1 || true); [ -n "$url" ] && break; sleep 2; done
+            if [ -n "$url" ]; then for i in $(seq 1 20); do grep -q 'Registered tunnel connection' "$log" && break; sleep 2; done; fi
+            if [ -z "$url" ] || ! works "$url"; then
+              echo "Cloudflare gave no working link ($(grep -o 'status [0-9]*' "$log" | head -1 || true)); trying localhost.run"
+              kill "$CFPID" 2>/dev/null || true
+              log="debug/lhr-repair-$N.log"; url=""
+              nohup ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -R 80:127.0.0.1:6080 nokey@localhost.run > "$log" 2>&1 &
+              CFPID=$!
+              for i in $(seq 1 20); do url=$(grep -oE 'https://[a-z0-9.-]+\.lhr\.life' "$log" | head -1 || true); [ -n "$url" ] && break; sleep 2; done
+              if [ -z "$url" ] || ! works "$url"; then echo "the new tunnel does not work either"; tail -3 "$log" 2>/dev/null || true; return 1; fi
+            fi
             LINK="$url/vnc.html?autoconnect=1&resize=scale&reconnect=1"; TLOG=$log
             echo "LINK=$LINK" >> "$GITHUB_ENV"
             publish
