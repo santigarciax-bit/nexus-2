@@ -1,5 +1,5 @@
 name: Remote desktop test machine
-# Starts a real machine with the app, a web browser and a terminal, and gives you a live desktop you
+# Starts a real machine (Linux: GNOME desktop) with the app, a web browser and a terminal, and gives you a live desktop you
 # open in your browser and click around in. Run it from Actions -> "Remote desktop test machine".
 #
 # Fixed links (each always sends you to the machine of that kind that is running now):
@@ -90,30 +90,50 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          # a full desktop (XFCE: taskbar, apps menu, file manager, settings)
+          # a full GNOME desktop (Ubuntu's own look: top bar, Activities, dock, Files, Settings)
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-            xvfb x11vnc novnc websockify dbus-x11 gnome-keyring at-spi2-core \
-            xfce4 xfce4-terminal xfce4-taskmanager thunar mousepad ristretto xfce4-screenshooter \
-            elementary-xfce-icon-theme fonts-dejavu imagemagick
+            xvfb x11vnc novnc websockify dbus-x11 gnome-keyring at-spi2-core libgl1-mesa-dri \
+            gnome-session gnome-shell ubuntu-session gnome-settings-daemon gnome-shell-extension-ubuntu-dock \
+            yaru-theme-gtk yaru-theme-icon yaru-theme-gnome-shell yaru-theme-sound \
+            gnome-terminal nautilus gnome-control-center gnome-system-monitor gedit eog \
+            fonts-ubuntu fonts-dejavu imagemagick
           sudo apt-get install -y -qq ./*.deb
-          Xvfb :99 -screen 0 1600x1000x24 &
+          # GNOME draws with OpenGL: give the virtual screen GL, done in software
+          Xvfb :99 -screen 0 1600x1000x24 +extension GLX +render -noreset &
           sleep 2
-          export DISPLAY=:99
+          export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
+          export XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=ubuntu:GNOME XDG_SESSION_DESKTOP=ubuntu DESKTOP_SESSION=ubuntu GNOME_SHELL_SESSION_MODE=ubuntu
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
           # one session bus shared by the desktop and every app on it
           eval "$(dbus-launch --sh-syntax)"
           echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> "$GITHUB_ENV"
-          # no screen locking or blanking on a remote test machine
-          mkdir -p ~/.config/autostart
-          for a in xfce4-power-manager light-locker xscreensaver; do printf '[Desktop Entry]\nHidden=true\n' > ~/.config/autostart/$a.desktop; done
-          nohup startxfce4 > xfce.log 2>&1 &
-          sleep 8
+          # the key store (Nexus keeps keys there) unlocks with the remote desktop password, so it never
+          # asks to create a new password
+          echo -n "$VNC_PASSWORD" | gnome-keyring-daemon --unlock --components=secrets,pkcs11 >/dev/null || true
+          # no screen locking or blanking on a remote test machine; the app, browser and terminal in the dock
+          gsettings set org.gnome.desktop.screensaver lock-enabled false
+          gsettings set org.gnome.desktop.lockdown disable-lock-screen true
+          gsettings set org.gnome.desktop.session idle-delay 0
+          gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type nothing
+          gsettings set org.gnome.desktop.interface gtk-theme Yaru-dark
+          gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+          NEXUS=$(basename "$(ls /usr/share/applications/*[Nn][Ee][Xx][Uu][Ss]*.desktop | head -1)")
+          gsettings set org.gnome.shell favorite-apps "['$NEXUS', 'google-chrome.desktop', 'org.gnome.Terminal.desktop', 'org.gnome.Nautilus.desktop', 'org.gnome.Settings.desktop']"
+          nohup gnome-session --builtin --session=ubuntu > gnome.log 2>&1 &
+          for i in $(seq 1 30); do pgrep -x gnome-shell >/dev/null && break; sleep 2; done
+          sleep 6
+          if pgrep -x gnome-shell >/dev/null; then
+            echo "GNOME is running"
+          else
+            # last resort, so the machine is still usable: the lighter XFCE desktop
+            echo "::warning::GNOME did not start, using XFCE instead. Last lines of its log:"; tail -20 gnome.log
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends xfce4 xfce4-terminal thunar elementary-xfce-icon-theme
+            export XDG_CURRENT_DESKTOP=XFCE
+            nohup startxfce4 > xfce.log 2>&1 &
+            sleep 8
+          fi
           xset s off -dpms 2>/dev/null || true
-          # desktop icons for the app, the browser and a terminal
-          mkdir -p ~/Desktop
-          for f in /usr/share/applications/*[Nn][Ee][Xx][Uu][Ss]*.desktop /usr/share/applications/google-chrome.desktop /usr/share/applications/xfce4-terminal.desktop; do
-            [ -f "$f" ] && cp "$f" ~/Desktop/ && chmod +x ~/Desktop/"$(basename "$f")" && gio set ~/Desktop/"$(basename "$f")" metadata::xfce-exe-checksum "$(sha256sum ~/Desktop/"$(basename "$f")" | cut -d' ' -f1)" 2>/dev/null || true
-          done
+          mkdir -p debug; { echo "desktop: $XDG_CURRENT_DESKTOP"; pgrep -a gnome-shell; tail -40 gnome.log; } > debug/desktop.txt 2>&1 || true
           nohup nexus-2-desktop > app.log 2>&1 &
           # a web browser (the runner images come with Chrome; fall back to whatever is there)
           if command -v google-chrome >/dev/null; then
@@ -450,9 +470,11 @@ jobs:
         if: always() && env.ISSUE != '' && (cancelled() || failure() || !inputs.keep_going)
         shell: bash
         run: |
-          # a failed start already says "failed"; only overwrite when the machine was stopped
-          CUR=$(gh issue view "$ISSUE" --repo "$REPO" --json body --jq .body | head -1)
-          [ "$CUR" = "STATUS: failed" ] && exit 0
+          # a failed start already says "failed", and a newer machine may have taken over the issue:
+          # only mark it closed when it still describes this run
+          BODY=$(gh issue view "$ISSUE" --repo "$REPO" --json body --jq .body)
+          [ "$(head -1 <<< "$BODY")" = "STATUS: failed" ] && exit 0
+          grep -q "actions/runs/$GITHUB_RUN_ID" <<< "$BODY" || exit 0
           gh issue edit "$ISSUE" --repo "$REPO" --body "STATUS: stopped
           SYSTEM: $SYSTEM
           RUN: $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID" || true
