@@ -156,12 +156,25 @@ jobs:
           sudo sysadminctl -addUser tester -fullName "Test Admin" -password "$VNC_PASSWORD" -admin
           sudo dseditgroup -o edit -a tester -t user admin
           dscl . -read /Users/tester RealName >/dev/null && echo "Mac admin account: tester (password set)"
+          # signing in as tester (Switch User on the lock screen) goes straight to a desktop, without
+          # macOS's first-time setup screens
+          TP=/Users/tester/Library/Preferences/com.apple.SetupAssistant.plist
+          sudo mkdir -p /Users/tester/Library/Preferences
+          for k in DidSeeCloudSetup DidSeePrivacy DidSeeSiriSetup DidSeeScreenTime DidSeeAppearanceSetup DidSeeAccessibility DidSeeTouchIDSetup DidSeeActivationLock DidSeeIntelligence DidSeeTermsOfAddress SkipFirstLoginOptimization; do
+            sudo defaults write "$TP" "$k" -bool true
+          done
+          sudo defaults write "$TP" LastSeenCloudProductVersion "$(sw_vers -productVersion)"
+          sudo defaults write "$TP" LastSeenBuddyBuildVersion "$(sw_vers -buildVersion)"
+          sudo chown -R tester:staff /Users/tester/Library
           # Which accounts this Mac has (saved with the link download, readable while the machine runs),
           # and give every other one (for example "anka") the same password where macOS allows it.
           mkdir -p debug
           USERS=$(dscl . list /Users UniqueID | awk '$2 >= 500 {print $1}')
           {
             echo "desktop user: $(stat -f%Su /dev/console)   job user: $(whoami)"
+            echo "runner program: $(ps -axo user,pid,ppid,command | grep -E 'Runner\.(Listener|Worker)' | grep -v grep | head -2 | tr -s ' ' | tr '\n' ';')"
+            echo "runner program parent: $(ps -o user,command -p "$(ps -o ppid= -p "$(pgrep -f Runner.Listener | head -1)" 2>/dev/null | xargs)" 2>/dev/null | tail -1)"
+            echo "automatic sign-in: $(defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser 2>/dev/null || echo none) | FileVault: $(fdesetup status 2>/dev/null | head -1)"
             for u in $USERS; do
               echo "$u | name: $(dscl . -read /Users/$u RealName 2>/dev/null | tail -1 | sed 's/^RealName: *//' | xargs) | admin: $(dseditgroup -o checkmember -m $u admin >/dev/null 2>&1 && echo yes || echo no) | secure token: $(sysadminctl -secureTokenStatus $u 2>&1 | grep -oE 'ENABLED|DISABLED')"
             done
@@ -173,6 +186,7 @@ jobs:
                 echo "$u: password could not be changed (macOS needs the old one)"
               fi
             done
+            if dscl . -authonly tester "$VNC_PASSWORD" >/dev/null 2>&1; then echo "tester: remote desktop password works"; else echo "tester: remote desktop password DOES NOT WORK"; fi
           } 2>&1 | tee debug/accounts.txt
           # A keychain for the desktop account that unlocks with the remote desktop password, used for new
           # saved passwords (Nexus keys, Safari). The old login keychain stays, but nothing new goes in it.
@@ -188,6 +202,8 @@ jobs:
           defaults -currentHost write com.apple.screensaver idleTime -int 0
           sudo defaults write /Library/Preferences/com.apple.screensaver loginWindowIdleTime -int 0
           sudo defaults write /Library/Preferences/.GlobalPreferences MultipleSessionEnabled -bool true
+          sudo defaults write /Library/Preferences/com.apple.loginwindow LoginwindowText "Locked? The Anka password is not available. Click Switch User, choose Test Admin, and type the remote desktop password."
+          echo "lock screen message: $(defaults read /Library/Preferences/com.apple.loginwindow LoginwindowText)" | tee -a debug/accounts.txt
           nohup caffeinate -dimsu -t 21600 >/dev/null 2>&1 &
           # In Applications, so every account (tester too) can open it
           sudo cp -R "N.E.X.U.S. 2.0.app" /Applications/
@@ -496,6 +512,27 @@ jobs:
               DOWN=$(( DOWN + 1 ))
               echo "$(date -u +%H:%M) the link did not answer ($DOWN in a row); tunnel log:"
               tail -3 "$TLOG" 2>/dev/null || true
+            fi
+            # Mac: note when the screen locks, and keep macOS's own record of what locked it
+            if [ "$RUNNER_OS" = macOS ]; then
+              if ioreg -n Root -d1 | grep -q '"CGSSessionScreenIsLocked"=Yes'; then
+                if [ "${LOCKED:-0}" = 0 ]; then
+                  LOCKED=1
+                  echo "::warning::$(date -u +%H:%M) the Mac screen locked (use Switch User, then Test Admin)"
+                  LF="debug/lock-$(date -u +%H%M)"
+                  sudo log show --last 3m --style compact --predicate 'process == "loginwindow" OR process == "screensharingd" OR process == "ScreensharingAgent" OR process == "ScreenSaverEngine" OR process == "powerd"' > "$LF.txt" 2>&1 || true
+                  screencapture -x "$LF.png" 2>/dev/null || true
+                  {
+                    echo "The Mac screen locked at $(date -u +%H:%M) UTC. To get back in: Switch User, then Test Admin, with the remote desktop password."
+                    echo; echo "What macOS logged just before (lines about locking):"; echo '```'
+                    grep -iE 'lock|screensaver|shield|sleep|logout|switch' "$LF.txt" | grep -viE 'clock|block|unlock' | tail -15 | cut -c1-220
+                    echo '```'
+                  } > "$LF-note.md"
+                  gh issue comment "$ISSUE" --repo "$REPO" --body-file "$LF-note.md" >/dev/null 2>&1 || true
+                fi
+              else
+                LOCKED=0
+              fi
             fi
             if [ "$DOWN" -ge 2 ] && [ "$FIXES" -lt 3 ]; then
               FIXES=$(( FIXES + 1 ))
