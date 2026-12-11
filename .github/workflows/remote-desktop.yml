@@ -431,29 +431,11 @@ jobs:
             link
             debug
 
-      # Mac: after 20 quiet minutes, photograph the screen and record whether it locked itself
-      - name: Mac - check the screen stays unlocked
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          sleep 1200
-          mkdir -p idle
-          screencapture -x idle/after-20-min.png || true
-          if ioreg -n Root -d1 | grep -q '"CGSSessionScreenIsLocked"=Yes'; then echo "screen: LOCKED"; else echo "screen: unlocked"; fi | tee idle/lock.txt
-          echo "desktop user: $(stat -f%Su /dev/console)" | tee -a idle/lock.txt
-
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'macOS'
-        with:
-          name: idle-check
-          path: idle
-
       - name: Keep the machine open
         id: keep
         shell: bash
         run: |
           S=$(( MIN * 60 ))
-          if [ "$RUNNER_OS" = macOS ]; then S=$(( S - 1260 )); fi
           # always leave time to start the next machine before GitHub's 6-hour cut-off
           LEFT=$(( JOB_START + 345 * 60 - $(date +%s) ))
           if [ "$S" -gt "$LEFT" ]; then S=$LEFT; fi
