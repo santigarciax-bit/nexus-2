@@ -163,6 +163,11 @@ jobs:
           (nc -z localhost 5900 && echo "screen sharing is listening on 5900") || echo "::warning::nothing listening on 5900 yet"
           python3 -m pip install --quiet --break-system-packages websockify || python3 -m pip install --quiet websockify
           git clone --depth 1 https://github.com/novnc/noVNC.git novnc
+          # The Mac lists Apple's own login (asks for a Mac username) before the plain VNC password, and
+          # noVNC takes the first one it knows. Remove Apple's from noVNC's list so the password alone works.
+          sed -i '' '/^ *securityTypeARD,$/d' novnc/core/rfb.js
+          if grep -q 'securityTypeARD,' novnc/core/rfb.js; then echo "::error::could not switch the Mac to password-only login"; exit 1; fi
+          echo "the Mac link will ask for the password only"
           echo "WEB=$PWD/novnc" >> "$GITHUB_ENV"
           echo "CF=cloudflared-darwin-$([ "$(uname -m)" = arm64 ] && echo arm64 || echo amd64).tgz" >> "$GITHUB_ENV"
 
