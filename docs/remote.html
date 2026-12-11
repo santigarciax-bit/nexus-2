@@ -20,6 +20,7 @@
   .row{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border:1px solid #23283a;border-radius:10px;background:#11141f;color:#e8eaf2;text-decoration:none}
   .row:hover{border-color:#8e60f6}
   .row small{color:#a9b0c4}
+  .pw{margin-top:22px;padding:12px 14px;border:1px dashed #2f3550;border-radius:10px;font-size:14px}
 </style>
 </head>
 <body>
@@ -27,10 +28,14 @@
   <h1><span class="dot"></span><span id="t">Looking for the test machine…</span></h1>
   <p id="d"></p>
   <div class="list" id="list"></div>
+  <p class="pw" id="pw">These machines are locked with a password. To get it, email <a id="mail" href="#">nexus.ai.github@gmail.com</a> and say your name.</p>
 </main>
 <script>
 const REPO = 'santigarciax-bit/nexus-2';
 const START = 'https://github.com/' + REPO + '/actions/workflows/remote-desktop.yml';
+const MAIL = 'nexus.ai.github@gmail.com';
+document.getElementById('mail').href = 'mailto:' + MAIL + '?subject=' + encodeURIComponent('Remote test machines: password request') +
+  '&body=' + encodeURIComponent('Hi,\n\nMy name is: \n\nI would like the password for the N.E.X.U.S. remote test machines.\n\nThanks');
 const NAMES = { 'windows': 'Windows', 'mac-27': 'macOS 27', 'linux-x64': 'Linux' };
 const ALIASES = { win: 'windows', windows: 'windows', mac: 'mac-27', macos: 'mac-27', 'mac-27': 'mac-27', 'mac-intel': 'mac-27', linux: 'linux-x64', 'linux-x64': 'linux-x64' };
 const field = (body, key) => (body.match(new RegExp('^[ \\t]*' + key + ':[ \\t]*(\\S.*)$', 'm')) || [])[1];
@@ -63,7 +68,7 @@ async function one(system) {
       d.textContent = 'This takes about 2–5 minutes. This page opens it by itself when it is ready.';
     } else {
       t.textContent = x.status === 'failed' ? 'The ' + name + ' test machine failed to start' : 'No ' + name + ' test machine is running';
-      d.innerHTML = '<a href="' + START + '">Start one on GitHub</a> (Run workflow, system: ' + system + '), then come back here.';
+      d.innerHTML = 'Machines restart by themselves, so check back in a few minutes; this page keeps checking. <small>(Owner: <a href="' + START + '">start one on GitHub</a>, system: ' + system + '.)</small>';
     }
   } catch (e) {
     t.textContent = 'Could not check right now';

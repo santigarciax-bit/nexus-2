@@ -110,12 +110,38 @@ fn get_key(provider: &str) -> Option<String> {
         .filter(|k| !k.trim().is_empty())
 }
 
-/// Custom endpoints count as connected once a URL is set (the key is optional, e.g. Ollama).
+/// Custom endpoints count as connected once a URL is set and a key is saved. Servers on this
+/// computer or the home network (Ollama, LM Studio) need no key, so for them the URL is enough.
+/// (A fresh install fills in an OpenRouter URL for Cloud 2 and 3 but no key: not connected.)
 fn connected(db: &Connection, p: &str) -> bool {
     if is_custom(p) {
-        !read_setting(db, &format!("url_{p}")).is_empty()
+        let url = read_setting(db, &format!("url_{p}"));
+        !url.trim().is_empty() && (get_key(p).is_some() || is_local_url(&url))
     } else {
         get_key(p).is_some()
+    }
+}
+
+/// True for addresses on this computer or the local network (localhost, 127.x, 10.x, 192.168.x,
+/// 172.16-31.x, fe80::/fc00::, *.local, single-word names like "mypc").
+fn is_local_url(url: &str) -> bool {
+    let Some(host) = reqwest::Url::parse(url.trim()).ok().and_then(|u| u.host_str().map(str::to_lowercase)) else {
+        return false;
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(v)) => v.is_loopback() || v.is_private() || v.is_link_local(),
+        Ok(std::net::IpAddr::V6(v)) => {
+            v.is_loopback() || (v.segments()[0] & 0xfe00) == 0xfc00 || (v.segments()[0] & 0xffc0) == 0xfe80
+        }
+        Err(_) => {
+            host == "localhost"
+                || host.ends_with(".localhost")
+                || host.ends_with(".local")
+                || host.ends_with(".lan")
+                || host.ends_with(".home.arpa")
+                || !host.contains('.')
+        }
     }
 }
 
@@ -185,7 +211,6 @@ fn get_settings(state: State<AppState>) -> HashMap<String, String> {
     m.insert("mode".into(), current_mode(&db));
     // Hidden switch for the developer's own PC: shows the Remote test button. It has no setting in
     // the app (set_setting refuses it), so it is only on where it was turned on by hand.
-    m.insert("remote_test".into(), read_setting(&db, "remote_test_button"));
     m
 }
 
@@ -1624,7 +1649,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             basic::basic_status,
-            feedback::open_test_machines, feedback::feedback_address,
+            feedback::open_test_machines, feedback::remote_password_request, feedback::remote_password_address, feedback::feedback_address,
             feedback::feedback_send,
             updates::update_check,
             updates::update_install,

@@ -16,6 +16,35 @@ pub fn open_test_machines(system: Option<String>) -> CmdResult<()> {
     }
 }
 
+/// Where people ask for the remote test machines' password.
+const PASSWORD_TO: &str = "nexus.ai.github@gmail.com";
+
+/// Opens the person's mail app with a password request for the remote test machines. A name is
+/// required, so the owner knows who is asking.
+#[tauri::command]
+pub fn remote_password_request(name: String) -> CmdResult<()> {
+    let name: String = name.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string();
+    if !name.chars().any(char::is_alphabetic) {
+        return Err("Please type your name first.".into());
+    }
+    if name.chars().count() > 80 {
+        return Err("That name is too long.".into());
+    }
+    let body = format!(
+        "Hi,\n\nMy name is {name}.\n\nI would like the password for the N.E.X.U.S. remote test machines.\n\nThanks"
+    );
+    connectors::open_browser(&format!(
+        "mailto:{PASSWORD_TO}?subject={}&body={}",
+        encode(&format!("Remote test machines: password request from {name}")),
+        encode(&body)
+    ))
+}
+
+#[tauri::command]
+pub fn remote_password_address() -> String {
+    PASSWORD_TO.into()
+}
+
 #[tauri::command]
 pub fn feedback_address() -> String {
     TO.into()

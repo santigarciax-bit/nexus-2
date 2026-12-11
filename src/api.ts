@@ -7,6 +7,9 @@ export const PROVIDERS: { id: ProviderId; name: string }[] = [
   { id: 'custom1', name: 'Cloud 2' },
   { id: 'custom2', name: 'Cloud 3' },
 ];
+// Where this system keeps the saved keys (shown to the person; the app uses the system's secure vault).
+const UA = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+export const VAULT = /Windows/.test(UA) ? 'Windows Credential Manager' : /Mac/.test(UA) ? 'the macOS Keychain' : "your system's keyring";
 export const providerName = (id?: string | null) => id === 'basic' ? 'Basic' : PROVIDERS.find(p => p.id === id)?.name ?? id ?? '';
 
 export type AttachmentMeta = { id: number; name: string; mime: string };
@@ -60,6 +63,8 @@ export const api = {
   attachment: (id: number) => call<string>('get_attachment', { id }),
   feedbackAddress: () => call<string>('feedback_address'),
   openTestMachines: (system?: string) => call<void>('open_test_machines', { system: system ?? null }),
+  remotePasswordRequest: (name: string) => call<void>('remote_password_request', { name }),
+  remotePasswordAddress: () => call<string>('remote_password_address'),
   feedbackSend: (subject: string, body: string) => call<void>('feedback_send', { subject, body }),
   agents: () => call<Agent[]>('list_agents'),
   saveAgent: (a: { id: number | null; name: string; role: string; instructions: string; provider: string }) => call<void>('save_agent', a),

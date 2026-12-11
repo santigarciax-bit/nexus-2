@@ -66,15 +66,15 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
       </div>
     </section>
     <section className="panel list-panel">
-      <div className="panel-heading"><div><h3>Additional cloud services</h3><p>Any OpenAI-compatible endpoint (OpenRouter, Groq, Together, your own server, or local Ollama at http://localhost:11434/v1). URL is the API root; the key is optional.</p></div></div>
+      <div className="panel-heading"><div><h3>Additional cloud services</h3><p>Any OpenAI-compatible endpoint (OpenRouter, Groq, Together, your own server, or local Ollama at http://localhost:11434/v1). URL is the API root. A key is needed, except for servers on your own computer or network (like Ollama).</p></div></div>
       {(['custom1', 'custom2'] as const).map((id, n) => <div className="provider-row" key={id}>
         <b>Cloud {n + 2}</b>
-        <span className={status[id] ? 'green' : 'muted'}>{status[id] ? '● Ready' : 'Not set'}</span>
+        <span className={status[id] ? 'green' : 'muted'}>{status[id] ? '● Ready' : settings['url_' + id]?.trim() ? 'Needs a key' : 'Not set'}</span>
         <input placeholder="https://api.example.com/v1" defaultValue={settings['url_' + id]} key={'u' + id + (settings['url_' + id] ?? '')} aria-label={`Cloud ${n + 2} URL`}
           onBlur={e => e.target.value !== (settings['url_' + id] ?? '') && run(api.setSetting('url_' + id, e.target.value), `Cloud ${n + 2} URL saved.`)} />
         <input className="model-input" placeholder="model name" defaultValue={settings['model_' + id]} key={'m' + id + (settings['model_' + id] ?? '')} aria-label={`Cloud ${n + 2} model`}
           onBlur={e => e.target.value !== (settings['model_' + id] ?? '') && run(api.setSetting('model_' + id, e.target.value), `Cloud ${n + 2} model saved.`)} />
-        <input type="password" autoComplete="off" className="model-input" placeholder="API key (optional)" value={keys[id] ?? ''} onChange={e => setKeys({ ...keys, [id]: e.target.value })} aria-label={`Cloud ${n + 2} key`} />
+        <input type="password" autoComplete="off" className="model-input" placeholder="API key" value={keys[id] ?? ''} onChange={e => setKeys({ ...keys, [id]: e.target.value })} aria-label={`Cloud ${n + 2} key`} />
         <button className="button-secondary" disabled={!keys[id]?.trim()} onClick={() => { run(api.setKey(id, keys[id]), `Cloud ${n + 2} key saved.`); setKeys({ ...keys, [id]: '' }); }}>Save key</button>
       </div>)}
     </section>

@@ -109,3 +109,7 @@
 .remote-all{flex-direction:row;font-size:12px;color:#b49bff;border-top:1px solid #1f2333;border-radius:0 0 8px 8px;margin-top:4px}
 .remote-error{font-size:11px;color:#f87171;padding:4px 8px}
 .remote-chev{margin-left:auto;transition:transform .15s}.remote-chev.down{transform:rotate(180deg)}
+.remote-pass{display:flex;gap:7px;align-items:flex-start;margin:6px 4px 0;padding:8px;border-radius:8px;background:#151a28;font-size:11px;line-height:1.4;color:#a9b0c4}.remote-pass svg{flex:none;margin-top:1px;color:#b49bff}
+.remote-ask{display:grid;gap:6px;padding:8px 4px 4px}.remote-ask input{min-width:0;padding:6px 8px;border:1px solid #2a3045;border-radius:7px;background:#0b0e17;color:#e7e9f1;font:inherit;font-size:12px}
+.remote-send{padding:6px 9px;border:0;border-radius:7px;background:#8e60f6;color:#fff;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}.remote-send:disabled{opacity:.45;cursor:default}
+.remote-note{font-size:11px;color:#34d399;padding:4px 8px}

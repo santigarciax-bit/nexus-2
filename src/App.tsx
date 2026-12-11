@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AudioLines, Blocks, Bot, BrainCircuit, ImageIcon, Cpu, Database, Gauge, LayoutDashboard, ListTodo, LockKeyhole, MessageSquare, MessageSquarePlus, Network, Send, Settings2, ShieldCheck, Sparkles, Zap } from 'lucide-react';
-import { api, errText, inTauri, PROVIDERS, type Conversation, type Mission, type Stats } from './api';
+import { api, errText, inTauri, PROVIDERS, VAULT, type Conversation, type Mission, type Stats } from './api';
 import Chat from './Chat';
 import Agents from './Agents';
 import Knowledge from './Knowledge';
@@ -27,13 +27,12 @@ export default function App() {
   const [pending, setPending] = useState('');
   const [startAgent, setStartAgent] = useState<number | null>(null);
   const [basic, setBasic] = useState(false);
-  const [remoteTest, setRemoteTest] = useState(false);
   const [feedback, setFeedback] = useState(false);
   const [error, setError] = useState('');
 
   const refresh = useCallback(() => {
     Promise.all([api.stats(), api.conversations(), api.missions(), api.keyStatus(), api.getSettings()])
-      .then(([s, c, m, k, set]) => { setBasic(set.mode === 'basic'); setRemoteTest(set.remote_test === '1'); setStats(s); setConvs(c); setMissions(m); setKeys(k); setError(''); })
+      .then(([s, c, m, k, set]) => { setBasic(set.mode === 'basic'); setStats(s); setConvs(c); setMissions(m); setKeys(k); setError(''); })
       .catch(e => setError(errText(e)));
   }, []);
   useEffect(() => { if (!inTauri()) { setError('Run inside the desktop app: npm run tauri dev'); return; } refresh(); const t = setInterval(refresh, 3000); return () => clearInterval(t); }, [refresh]);
@@ -46,7 +45,7 @@ export default function App() {
     <div className="brand"><div className="brand-mark"><Network size={19} /></div><div><b>N.E.X.U.S.</b><span>INTELLIGENCE SYSTEM</span></div></div>
     <div className="nav-label">WORKSPACE</div>
     <nav>{nav.filter(([name]) => !(basic && name === 'Agents')).map(([name, Icon]) => <button key={name} onClick={() => setPage(name)} className={'nav-item ' + (page === name ? 'selected' : '')}><Icon size={17} />{name}{name === 'Missions' && !!stats?.missions_open && <span className="nav-count">{stats.missions_open}</span>}</button>)}</nav>
-    <div className="side-bottom"><button className="nav-item feedback-btn" onClick={() => setFeedback(true)}><MessageSquarePlus size={17} />Feedback</button>{remoteTest && <RemoteMenu />}<div className="secure-note"><ShieldCheck size={16} /><div><b>Private by design</b><small>Keys live in Windows Credential Manager</small></div></div></div>
+    <div className="side-bottom"><button className="nav-item feedback-btn" onClick={() => setFeedback(true)}><MessageSquarePlus size={17} />Feedback</button><RemoteMenu /><div className="secure-note"><ShieldCheck size={16} /><div><b>Private by design</b><small>Keys live in {VAULT}</small></div></div></div>
   </aside><main className="main">
     <UpdateBanner />
     {feedback && <Feedback onClose={() => setFeedback(false)} />}
