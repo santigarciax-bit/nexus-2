@@ -204,6 +204,7 @@ jobs:
 
       - name: Open the link and check it works
         shell: bash
+        timeout-minutes: 20
         run: |
           case "$RUNNER_OS" in
             Windows) PY=python ;;
@@ -211,18 +212,26 @@ jobs:
           esac
           mkdir -p link debug
           if [ "$RUNNER_OS" = Linux ]; then WSBIN="websockify"; else WSBIN="$PY -m websockify"; fi
-          nohup $WSBIN --web "$WEB" 6080 localhost:5900 > debug/ws.log 2>&1 &
+          echo "starting the browser gateway"
+          nohup $WSBIN --web "$WEB" 6080 127.0.0.1:5900 > debug/ws.log 2>&1 &
           sleep 3
+          for i in $(seq 1 10); do
+            [ "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:6080/vnc.html)" = 200 ] && { echo "gateway answers on this machine"; break; }
+            echo "gateway not answering yet ($i)"; sleep 3
+          done
+          echo "--- gateway log ---"; cat debug/ws.log; echo "-------------------"
+          echo "downloading the tunnel"
           case "$CF" in
             *.tgz) curl -sL -o cf.tgz "https://github.com/cloudflare/cloudflared/releases/latest/download/$CF"; tar xzf cf.tgz; CFBIN=./cloudflared ;;
             *) curl -sL -o cf "https://github.com/cloudflare/cloudflared/releases/latest/download/$CF"; chmod +x cf; CFBIN=./cf ;;
           esac
           # the page must really load through the link before it is shared
-          works() { for i in $(seq 1 30); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$1/vnc.html")" = 200 ] && return 0; sleep 3; done; return 1; }
+          works() { for i in $(seq 1 30); do [ "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$1/vnc.html")" = 200 ] && return 0; sleep 3; done; return 1; }
           URL=""
           # Cloudflare's free tunnel is sometimes rate limited, so try it a few times, then fall back to localhost.run
           for attempt in 1 2 3; do
-            nohup $CFBIN tunnel --url http://localhost:6080 --no-autoupdate > debug/cf.log 2>&1 &
+            echo "tunnel attempt $attempt"
+            nohup $CFBIN tunnel --url http://127.0.0.1:6080 --no-autoupdate > debug/cf.log 2>&1 &
             CFPID=$!
             for i in $(seq 1 12); do
               URL=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' debug/cf.log | head -1 || true)
@@ -235,7 +244,8 @@ jobs:
             sleep 10
           done
           if [ -z "$URL" ]; then
-            nohup ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -R 80:localhost:6080 nokey@localhost.run > debug/lhr.log 2>&1 &
+            echo "trying the backup tunnel"
+            nohup ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -R 80:127.0.0.1:6080 nokey@localhost.run > debug/lhr.log 2>&1 &
             for i in $(seq 1 20); do
               URL=$(grep -o 'https://[a-z0-9]*\.lhr\.life' debug/lhr.log | head -1 || true)
               [ -n "$URL" ] && break
@@ -253,6 +263,7 @@ jobs:
           [ -n "$URL" ] || fail "No working link was created"
           LINK="$URL/vnc.html?autoconnect=1&resize=scale&reconnect=1"
           echo "$LINK" > link/link.txt
+          echo "link works; checking the screen and password"
           $PY -m pip install --quiet vncdotool websocket-client >/dev/null 2>&1 || $PY -m pip install --quiet --break-system-packages vncdotool websocket-client >/dev/null 2>&1 || true
           sleep 5
           limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
