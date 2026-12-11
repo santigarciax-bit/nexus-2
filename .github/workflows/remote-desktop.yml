@@ -36,7 +36,7 @@ on:
 jobs:
   remote:
     name: ${{ inputs.system }}
-    runs-on: ${{ inputs.system == 'mac-27' && 'xcode-27' || inputs.system == 'mac-intel' && 'macos-15-intel' || inputs.system == 'mac-apple-silicon' && 'macos-14' || inputs.system == 'windows' && 'windows-latest' || inputs.system == 'linux-arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
+    runs-on: ${{ inputs.system == 'mac-27' && 'xcode-27' || inputs.system == 'mac-intel' && 'macos-15-intel' || inputs.system == 'mac-apple-silicon' && 'macos-15' || inputs.system == 'windows' && 'windows-latest' || inputs.system == 'linux-arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
     timeout-minutes: 360
     permissions:
       contents: read
