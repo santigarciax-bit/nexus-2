@@ -404,6 +404,7 @@ jobs:
           MIN=${{ inputs.minutes }}; [ "$MIN" -gt 340 ] 2>/dev/null && MIN=340
           echo "MIN=$MIN" >> "$GITHUB_ENV"
           ENDS=$(date -u -d "+$MIN minutes" '+%H:%M UTC' 2>/dev/null || date -u -v+${MIN}M '+%H:%M UTC')
+          { echo "LINK=$LINK"; echo "ENDS=$ENDS"; } >> "$GITHUB_ENV"
           gh issue edit "$ISSUE" --repo "$REPO" --body "STATUS: running
           SYSTEM: $SYSTEM
           LINK: $LINK
@@ -446,19 +447,57 @@ jobs:
           path: idle
 
       - name: Keep the machine open
+        id: keep
         shell: bash
         run: |
           S=$(( MIN * 60 ))
-          [ "$RUNNER_OS" = macOS ] && S=$(( S - 1260 ))
+          if [ "$RUNNER_OS" = macOS ]; then S=$(( S - 1260 )); fi
           # always leave time to start the next machine before GitHub's 6-hour cut-off
           LEFT=$(( JOB_START + 345 * 60 - $(date +%s) ))
-          [ "$S" -gt "$LEFT" ] && S=$LEFT
-          [ "$S" -lt 0 ] && S=0
+          if [ "$S" -gt "$LEFT" ]; then S=$LEFT; fi
+          if [ "$S" -lt 0 ]; then S=0; fi
           echo "keeping the machine open for $(( S / 60 )) more minutes"
-          sleep $S
+          # Every minute: is the link still answering, and is this still the machine in the link issue?
+          #  - link down 3 minutes in a row: stop now, so the next step starts a fresh machine
+          #  - a newer machine took over the issue: stop for good (never two machines per system)
+          # Every 10 minutes: write an "alive" time into the issue. Every 20: run the watchdog, in case
+          # GitHub's schedule is late.
+          END=$(( $(date +%s) + S )); EVERY=${CHECK_EVERY:-60}; DOWN=0; N=0
+          while [ "$(date +%s)" -lt "$END" ]; do
+            sleep "$EVERY"
+            N=$(( N + 1 ))
+            BODY=$(gh issue view "$ISSUE" --repo "$REPO" --json body --jq .body 2>/dev/null || echo "?")
+            if grep -q "actions/runs/" <<< "$BODY" && ! grep -q "actions/runs/$GITHUB_RUN_ID" <<< "$BODY"; then
+              echo "A newer machine took over the $SYSTEM link; this one stops without starting another."
+              echo "TAKEN_OVER=1" >> "$GITHUB_ENV"
+              break
+            fi
+            if curl -sf -o /dev/null --max-time 20 "${LINK%%\?*}"; then
+              DOWN=0
+            else
+              DOWN=$(( DOWN + 1 ))
+              echo "$(date -u +%H:%M) the link did not answer ($DOWN in a row)"
+            fi
+            if [ "$DOWN" -ge 3 ]; then
+              echo "::warning::The link stopped working, so a fresh machine starts now"
+              break
+            fi
+            if [ $(( N % 10 )) -eq 0 ]; then
+              echo "$(date -u +%H:%M) link works"
+              gh issue edit "$ISSUE" --repo "$REPO" --body "STATUS: running
+          SYSTEM: $SYSTEM
+          LINK: $LINK
+          ENDS: $ENDS
+          ALIVE: $(date -u '+%H:%M UTC')
+          RUN: $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID" >/dev/null || true
+            fi
+            if [ $(( N % 20 )) -eq 0 ]; then
+              gh workflow run remote-watchdog.yml --repo "$REPO" >/dev/null 2>&1 || true
+            fi
+          done
 
       - name: Start a fresh machine
-        if: success() && inputs.keep_going
+        if: success() && inputs.keep_going && env.TAKEN_OVER != '1'
         shell: bash
         run: |
           gh issue edit "$ISSUE" --repo "$REPO" --body "STATUS: starting
