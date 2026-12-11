@@ -1,0 +1,39 @@
+name: Remote desktop watchdog
+# Every 20 minutes: for each remote test machine whose "Remote desktop link" issue is open, make sure
+# a machine is running or starting, and start one if not (for example after GitHub lost a machine or
+# a link could not be made). Close a system's issue to stop it for good.
+on:
+  schedule:
+    - cron: '*/20 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  issues: read
+  contents: read
+
+concurrency:
+  group: remote-watchdog
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Restart machines that are not running
+        shell: bash
+        run: |
+          ACTIVE=$(gh run list --repo "$REPO" --workflow remote-desktop.yml --limit 50 \
+            --json status,displayTitle --jq '.[] | select(.status != "completed") | .displayTitle')
+          for s in windows mac-27 linux-x64; do
+            OPEN=$(gh issue list --repo "$REPO" --label "remote-desktop-$s" --state open --limit 1 --json number --jq '.[0].number // empty')
+            if [ -z "$OPEN" ]; then echo "$s: switched off (issue closed)"; continue; fi
+            if grep -qx "Remote desktop $s" <<< "$ACTIVE"; then echo "$s: running"; continue; fi
+            echo "$s: not running, starting a new machine"
+            gh workflow run remote-desktop.yml --repo "$REPO" -f system="$s"
+            echo "::notice::Restarted the $s remote test machine"
+          done

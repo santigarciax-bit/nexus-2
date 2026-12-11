@@ -11,7 +11,10 @@ name: Remote desktop test machine
 #
 # GitHub stops any machine after 6 hours, so with "keep going" on, a fresh machine starts by itself
 # when the time is up (a new machine: anything you left open on the old one is gone).
-# To stop for good, cancel the running run.
+# If a machine dies anyway (GitHub loses it, or the link can't be made), the "Remote desktop watchdog"
+# workflow starts a new one within about 20 minutes. To stop a system for good, close its
+# "Remote desktop link" issue and cancel its run.
+run-name: Remote desktop ${{ inputs.system }}
 on:
   workflow_dispatch:
     inputs:
@@ -51,7 +54,9 @@ jobs:
     steps:
       - name: Check the password secret exists
         shell: bash
-        run: test -n "$VNC_PASSWORD" || { echo "::error::Add a repository secret named VNC_PASSWORD (exactly 8 letters/numbers)"; exit 1; }
+        run: |
+          test -n "$VNC_PASSWORD" || { echo "::error::Add a repository secret named VNC_PASSWORD (exactly 8 letters/numbers)"; exit 1; }
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Find the link issue for this system
         shell: bash
@@ -131,7 +136,42 @@ jobs:
           sudo sysadminctl -addUser tester -fullName "Test Admin" -password "$VNC_PASSWORD" -admin
           sudo dseditgroup -o edit -a tester -t user admin
           dscl . -read /Users/tester RealName >/dev/null && echo "Mac admin account: tester (password set)"
-          open -a "$PWD/N.E.X.U.S. 2.0.app"
+          # Which accounts this Mac has (saved with the link download, readable while the machine runs),
+          # and give every other one (for example "anka") the same password where macOS allows it.
+          mkdir -p debug
+          USERS=$(dscl . list /Users UniqueID | awk '$2 >= 500 {print $1}')
+          {
+            echo "desktop user: $(stat -f%Su /dev/console)   job user: $(whoami)"
+            for u in $USERS; do
+              echo "$u | name: $(dscl . -read /Users/$u RealName 2>/dev/null | tail -1 | sed 's/^RealName: *//' | xargs) | admin: $(dseditgroup -o checkmember -m $u admin >/dev/null 2>&1 && echo yes || echo no) | secure token: $(sysadminctl -secureTokenStatus $u 2>&1 | grep -oE 'ENABLED|DISABLED')"
+            done
+            for u in $USERS; do
+              [ "$u" = tester ] && continue
+              if sudo dscl . -passwd "/Users/$u" "$VNC_PASSWORD" </dev/null >/dev/null 2>&1; then
+                echo "$u: now uses the remote desktop password"
+              else
+                echo "$u: password could not be changed (macOS needs the old one)"
+              fi
+            done
+          } 2>&1 | tee debug/accounts.txt
+          # A keychain for the desktop account that unlocks with the remote desktop password, used for new
+          # saved passwords (Nexus keys, Safari). The old login keychain stays, but nothing new goes in it.
+          security create-keychain -p "$VNC_PASSWORD" remote.keychain
+          security set-keychain-settings remote.keychain
+          security unlock-keychain -p "$VNC_PASSWORD" remote.keychain
+          security list-keychains -d user -s remote.keychain $(security list-keychains -d user | tr -d '"')
+          security default-keychain -d user -s remote.keychain
+          echo "default keychain: $(security default-keychain -d user | xargs)" | tee -a debug/accounts.txt
+          # Never lock: no display sleep or screen saver, and keep the Mac awake. If it ever does lock,
+          # "Switch User" on the lock screen lets you sign in as tester instead.
+          sudo pmset -a displaysleep 0 sleep 0 disksleep 0 || true
+          defaults -currentHost write com.apple.screensaver idleTime -int 0
+          sudo defaults write /Library/Preferences/com.apple.screensaver loginWindowIdleTime -int 0
+          sudo defaults write /Library/Preferences/.GlobalPreferences MultipleSessionEnabled -bool true
+          nohup caffeinate -dimsu -t 21600 >/dev/null 2>&1 &
+          # In Applications, so every account (tester too) can open it
+          sudo cp -R "N.E.X.U.S. 2.0.app" /Applications/
+          open -a "/Applications/N.E.X.U.S. 2.0.app"
           open -a Safari https://www.google.com || true
           open -a Terminal || true
           sw_vers
@@ -368,9 +408,34 @@ jobs:
             link
             debug
 
+      # Mac: after 20 quiet minutes, photograph the screen and record whether it locked itself
+      - name: Mac - check the screen stays unlocked
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          sleep 1200
+          mkdir -p idle
+          screencapture -x idle/after-20-min.png || true
+          if ioreg -n Root -d1 | grep -q '"CGSSessionScreenIsLocked"=Yes'; then echo "screen: LOCKED"; else echo "screen: unlocked"; fi | tee idle/lock.txt
+          echo "desktop user: $(stat -f%Su /dev/console)" | tee -a idle/lock.txt
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: idle-check
+          path: idle
+
       - name: Keep the machine open
         shell: bash
-        run: sleep $(( MIN * 60 ))
+        run: |
+          S=$(( MIN * 60 ))
+          [ "$RUNNER_OS" = macOS ] && S=$(( S - 1260 ))
+          # always leave time to start the next machine before GitHub's 6-hour cut-off
+          LEFT=$(( JOB_START + 345 * 60 - $(date +%s) ))
+          [ "$S" -gt "$LEFT" ] && S=$LEFT
+          [ "$S" -lt 0 ] && S=0
+          echo "keeping the machine open for $(( S / 60 )) more minutes"
+          sleep $S
 
       - name: Start a fresh machine
         if: success() && inputs.keep_going
