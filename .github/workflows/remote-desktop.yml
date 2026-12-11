@@ -124,16 +124,13 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           tar xzf *.app.tar.gz
-          # The Mac's own account (user "runner") gets the same password as the remote desktop, so
-          # you can unlock settings, sudo prompts and the like; a fresh login keychain matches it.
-          sudo dscl . -passwd /Users/runner "$VNC_PASSWORD"
-          security delete-keychain "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null || true
-          security create-keychain -p "$VNC_PASSWORD" login.keychain
-          security default-keychain -s login.keychain
-          security login-keychain -s login.keychain
-          security unlock-keychain -p "$VNC_PASSWORD" login.keychain
-          security set-keychain-settings login.keychain
-          echo "Mac account: runner (password set)"
+          # The signed-in account ("runner") has a password nobody knows and macOS won't let it be
+          # changed without it, so add an admin account "tester" with the remote desktop password.
+          # Type it whenever the Mac asks for an administrator (System Settings, installers...).
+          # Terminal's sudo needs no password here.
+          sudo sysadminctl -addUser tester -fullName "Test Admin" -password "$VNC_PASSWORD" -admin
+          sudo dseditgroup -o edit -a tester -t user admin
+          dscl . -read /Users/tester RealName >/dev/null && echo "Mac admin account: tester (password set)"
           open -a "$PWD/N.E.X.U.S. 2.0.app"
           open -a Safari https://www.google.com || true
           open -a Terminal || true
