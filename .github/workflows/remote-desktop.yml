@@ -226,7 +226,9 @@ jobs:
             *) curl -sL -o cf "https://github.com/cloudflare/cloudflared/releases/latest/download/$CF"; chmod +x cf; CFBIN=./cf ;;
           esac
           # the page must really load through the link before it is shared
-          works() { for i in $(seq 1 30); do [ "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$1/vnc.html")" = 200 ] && return 0; sleep 3; done; return 1; }
+          # macOS remembers "no such address" from a lookup made before the link existed, so forget it each try
+          flushdns() { [ "$RUNNER_OS" = macOS ] && { sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder; } 2>/dev/null; true; }
+          works() { for i in $(seq 1 30); do flushdns; [ "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$1/vnc.html")" = 200 ] && return 0; sleep 3; done; return 1; }
           URL=""
           # Cloudflare's free tunnel is sometimes rate limited, so try it a few times, then fall back to localhost.run
           for attempt in 1 2 3; do
@@ -238,6 +240,9 @@ jobs:
               [ -n "$URL" ] && break
               sleep 2
             done
+            # wait until the tunnel is really connected before anything looks the address up
+            for i in $(seq 1 20); do grep -q 'Registered tunnel connection' debug/cf.log && break; sleep 2; done
+            sleep 10
             if [ -n "$URL" ] && works "$URL"; then break; fi
             URL=""
             kill $CFPID 2>/dev/null || true
@@ -266,6 +271,7 @@ jobs:
           echo "link works; checking the screen and password"
           $PY -m pip install --quiet vncdotool websocket-client >/dev/null 2>&1 || $PY -m pip install --quiet --break-system-packages vncdotool websocket-client >/dev/null 2>&1 || true
           sleep 5
+          flushdns
           limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           # 1) the screen is really reachable through the public link (what your browser does)
           if limit 60 $PY - "$URL" > link/through-link.txt 2>&1 <<'PYCHECK'
