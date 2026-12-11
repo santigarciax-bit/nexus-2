@@ -340,6 +340,8 @@ jobs:
           [ -n "$URL" ] || fail "No working link was created"
           LINK="$URL/vnc.html?autoconnect=1&resize=scale&reconnect=1"
           echo "$LINK" > link/link.txt
+          case "$URL" in *lhr.life) TLOG=debug/lhr.log ;; *) TLOG=debug/cf.log ;; esac
+          { echo "CFBIN=$CFBIN"; echo "CFPID=${CFPID:-}"; echo "TLOG=$TLOG"; } >> "$GITHUB_ENV"
           echo "link works; checking the screen and password"
           $PY -m pip install --quiet vncdotool websocket-client >/dev/null 2>&1 || $PY -m pip install --quiet --break-system-packages vncdotool websocket-client >/dev/null 2>&1 || true
           sleep 5
@@ -458,11 +460,37 @@ jobs:
           if [ "$S" -lt 0 ]; then S=0; fi
           echo "keeping the machine open for $(( S / 60 )) more minutes"
           # Every minute: is the link still answering, and is this still the machine in the link issue?
-          #  - link down 3 minutes in a row: stop now, so the next step starts a fresh machine
+          #  - link down 2 minutes in a row: make a new tunnel on this same machine (what you had open
+          #    stays open) and publish its link; at most 3 times
+          #  - still down after 5 minutes: stop now, so the next step starts a fresh machine
           #  - a newer machine took over the issue: stop for good (never two machines per system)
           # Every 10 minutes: write an "alive" time into the issue. Every 20: run the watchdog, in case
           # GitHub's schedule is late.
-          END=$(( $(date +%s) + S )); EVERY=${CHECK_EVERY:-60}; DOWN=0; N=0
+          flushdns() { if [ "$RUNNER_OS" = macOS ]; then { sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder; } 2>/dev/null || true; fi; }
+          works() { for i in $(seq 1 "${TRIES:-30}"); do flushdns; [ "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$1/vnc.html")" = 200 ] && return 0; sleep 3; done; return 1; }
+          publish() {
+            gh issue edit "$ISSUE" --repo "$REPO" --body "STATUS: running
+          SYSTEM: $SYSTEM
+          LINK: $LINK
+          ENDS: $ENDS
+          ALIVE: $(date -u '+%H:%M UTC')
+          RUN: $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID" >/dev/null || true
+          }
+          retunnel() {
+            echo "$(date -u +%H:%M) making a new tunnel on this same machine"
+            if [ -n "${CFPID:-}" ]; then kill "$CFPID" 2>/dev/null || true; fi
+            local log="debug/cf-repair-$N.log" url=""
+            nohup $CFBIN tunnel --url http://127.0.0.1:6080 --no-autoupdate > "$log" 2>&1 &
+            CFPID=$!
+            for i in $(seq 1 15); do url=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$log" | head -1 || true); [ -n "$url" ] && break; sleep 2; done
+            for i in $(seq 1 20); do grep -q 'Registered tunnel connection' "$log" && break; sleep 2; done
+            if [ -z "$url" ] || ! works "$url"; then echo "the new tunnel does not work either"; return 1; fi
+            LINK="$url/vnc.html?autoconnect=1&resize=scale&reconnect=1"; TLOG=$log
+            echo "LINK=$LINK" >> "$GITHUB_ENV"
+            publish
+            echo "::notice title=New remote desktop link::$LINK"
+          }
+          END=$(( $(date +%s) + S )); EVERY=${CHECK_EVERY:-60}; DOWN=0; N=0; FIXES=0
           while [ "$(date +%s)" -lt "$END" ]; do
             sleep "$EVERY"
             N=$(( N + 1 ))
@@ -476,25 +504,33 @@ jobs:
               DOWN=0
             else
               DOWN=$(( DOWN + 1 ))
-              echo "$(date -u +%H:%M) the link did not answer ($DOWN in a row)"
+              echo "$(date -u +%H:%M) the link did not answer ($DOWN in a row); tunnel log:"
+              tail -3 "$TLOG" 2>/dev/null || true
             fi
-            if [ "$DOWN" -ge 3 ]; then
-              echo "::warning::The link stopped working, so a fresh machine starts now"
+            if [ "$DOWN" -ge 2 ] && [ "$FIXES" -lt 3 ]; then
+              FIXES=$(( FIXES + 1 ))
+              if retunnel; then DOWN=0; fi
+            fi
+            if [ "$DOWN" -ge 5 ]; then
+              echo "::warning::The link could not be repaired, so a fresh machine starts now"
               break
             fi
             if [ $(( N % 10 )) -eq 0 ]; then
               echo "$(date -u +%H:%M) link works"
-              gh issue edit "$ISSUE" --repo "$REPO" --body "STATUS: running
-          SYSTEM: $SYSTEM
-          LINK: $LINK
-          ENDS: $ENDS
-          ALIVE: $(date -u '+%H:%M UTC')
-          RUN: $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID" >/dev/null || true
+              publish
             fi
             if [ $(( N % 20 )) -eq 0 ]; then
               gh workflow run remote-watchdog.yml --repo "$REPO" >/dev/null 2>&1 || true
             fi
           done
+
+      # every log from this machine, kept for finding out why something broke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: end-logs
+          path: debug
+          if-no-files-found: ignore
 
       - name: Start a fresh machine
         if: success() && inputs.keep_going && env.TAKEN_OVER != '1'
