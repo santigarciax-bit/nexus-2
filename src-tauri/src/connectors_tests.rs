@@ -120,3 +120,11 @@ fn the_sign_in_code_from_the_browser_is_received() {
     assert_eq!(code_from_browser(&listener, "right", Duration::from_secs(10), &|| false), Ok("abc123".to_string()));
     assert!(browser.join().unwrap().contains("Connected"));
 }
+
+#[test]
+fn phones_offer_only_the_connectors_whose_sign_in_works_there() {
+    // Google signs in through a page on this computer, which a phone suspends while the browser is open.
+    assert!(!offered(true).any(|s| s.kind == "google"));
+    assert!(offered(true).any(|s| s.id == "github"));
+    assert_eq!(offered(false).count(), SPECS.len());
+}

@@ -71,7 +71,7 @@ export function findVoice(name?: string): SpeechSynthesisVoice | undefined {
 export type SpeakOpts = { rate?: number; pitch?: number };
 function speakNative(text: string, voiceName?: string, opts: SpeakOpts = {}): Promise<void> {
   return new Promise(resolve => {
-    if (!canSpeak()) { onTtsError?.('This computer has no system voice, so this reply is not read aloud. You can choose an OpenRouter voice in Settings → Voice.'); return resolve(); }
+    if (!canSpeak()) { onTtsError?.('This device has no system voice, so this reply is not read aloud. You can choose an OpenRouter voice in Settings → Voice.'); return resolve(); }
     const synth = window.speechSynthesis;
     synth.cancel();
     const clean = text.replace(/```[\s\S]*?```/g, ' code block ').replace(/[*_#`>~]/g, '').trim().slice(0, 4000);

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Calendar, Code2, FileText, HardDrive, ListChecks, Mail, MessageSquare, Plug } from 'lucide-react';
 import { api, errText, VAULT, type Connector } from './api';
+import { MOBILE } from './device';
 
 const ICON: Record<string, typeof Plug> = { github: Code2, gmail: Mail, gcal: Calendar, gdrive: HardDrive, notion: FileText, linear: ListChecks, slack: MessageSquare };
 const HUE: Record<string, number> = { github: 265, gmail: 5, gcal: 215, gdrive: 140, notion: 40, linear: 245, slack: 320 };
@@ -51,9 +52,11 @@ export default function Connectors() {
                 onClick={() => run(api.disconnectConnector(c.id), c.kind === 'google' ? 'Google disconnected: Gmail, Calendar and Drive.' : `${c.name} disconnected.`)}>{c.kind === 'google' ? 'Disconnect all Google' : 'Disconnect'}</button>
               : c.one_click
                 ? <button className="conn-signin" disabled={busy} onClick={() => signIn(api.githubConnect(), `${c.name} connected.`)}>{busy ? 'Finish in your browser…' : `Sign in with ${c.name}`}</button>
-                : <span className="conn-soon">Coming soon</span>}
+                : MOBILE
+                  ? <button className="conn-signin" onClick={() => setOpen(open === c.id ? null : c.id)}>{open === c.id ? 'Cancel' : 'Connect'}</button>
+                  : <span className="conn-soon">Coming soon</span>}
           </div>
-          {!c.connected && <button className="conn-adv" onClick={() => setOpen(open === c.id ? null : c.id)}>{open === c.id ? 'Hide advanced setup' : 'Advanced setup (for developers)'}</button>}
+          {!c.connected && !MOBILE && <button className="conn-adv" onClick={() => setOpen(open === c.id ? null : c.id)}>{open === c.id ? 'Hide advanced setup' : 'Advanced setup (for developers)'}</button>}
           {open === c.id && !c.connected && (c.kind === 'token'
             ? <form className="conn-form" onSubmit={e => { e.preventDefault(); run(api.setConnectorToken(c.id, token), `${c.name} connected.`); }}>
               <small>{c.help}</small>
@@ -71,6 +74,6 @@ export default function Connectors() {
         </div>;
       })}
     </div>
-    <p className="muted">Your sign-ins are kept in your system's secure vault, never shown in the app and never given to the AI. Anything the AI reads from these services is sent to the AI provider that answers your chat, so only connect accounts you are comfortable with.</p>
+    <p className="muted">Your sign-ins are kept in {VAULT}, never shown in the app and never given to the AI. Anything the AI reads from these services is sent to the AI provider that answers your chat, so only connect accounts you are comfortable with.</p>
   </div>;
 }

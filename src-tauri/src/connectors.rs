@@ -3,7 +3,7 @@
 //!
 //! Safety model: every tool is read-only; credentials live in the OS credential vault and
 //! never reach the frontend or the AI; tool output is treated as untrusted data.
-use super::{err, get_key, read_setting, AppState, CmdResult, SERVICE};
+use super::{err, get_key, read_setting, secrets, AppState, CmdResult};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, engine::general_purpose::STANDARD as B64, Engine};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -90,8 +90,7 @@ pub struct ConnectorInfo {
 
 #[tauri::command]
 pub fn connector_status() -> Vec<ConnectorInfo> {
-    SPECS
-        .iter()
+    offered(cfg!(mobile))
         .map(|s| ConnectorInfo {
             id: s.id,
             name: s.name,
@@ -99,10 +98,16 @@ pub fn connector_status() -> Vec<ConnectorInfo> {
             kind: s.kind,
             help: s.help,
             connected: is_connected(s.id),
-            one_click: s.id == "github" && github_app().is_some(),
+            one_click: cfg!(desktop) && s.id == "github" && github_app().is_some(),
             tools: TOOLS.iter().filter(|t| t.conn == s.id).map(|t| t.name).collect(),
         })
         .collect()
+}
+
+/// The connectors this device offers. A phone suspends the app while the browser is open, so the
+/// Google sign-in, which comes back through a page on the device, cannot finish there.
+fn offered(mobile: bool) -> impl Iterator<Item = &'static Spec> {
+    SPECS.iter().filter(move |s| !(mobile && s.kind == "google"))
 }
 
 fn spec(id: &str) -> CmdResult<&'static Spec> {
@@ -110,14 +115,11 @@ fn spec(id: &str) -> CmdResult<&'static Spec> {
 }
 
 fn set_secret(name: &str, value: &str) -> CmdResult<()> {
-    keyring::Entry::new(SERVICE, name).map_err(err)?.set_password(value).map_err(err)
+    secrets::set(name, value)
 }
 
 fn del_secret(name: &str) -> CmdResult<()> {
-    match keyring::Entry::new(SERVICE, name).map_err(err)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(err(e)),
-    }
+    secrets::delete(name)
 }
 
 #[tauri::command]
@@ -171,6 +173,18 @@ fn rand_hex() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The app, kept for opening links: phones have no command line to do it with.
+#[cfg(mobile)]
+pub static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+#[cfg(mobile)]
+pub fn open_browser(url: &str) -> CmdResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let app = APP.get().ok_or("The app is still starting")?;
+    app.opener().open_url(url, None::<&str>).map_err(|e| format!("Could not open the browser: {e}"))
+}
+
+#[cfg(desktop)]
 pub fn open_browser(url: &str) -> CmdResult<()> {
     #[cfg(target_os = "windows")]
     let mut cmd = { let mut c = std::process::Command::new("rundll32"); c.args(["url.dll,FileProtocolHandler", url]); c };

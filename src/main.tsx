@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import './style.css';
 import { autoUpdate } from './autoUpdate';
+import { MOBILE } from './device';
+if (MOBILE) document.documentElement.classList.add('mobile');
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);
 
 // Keep the atom splash visible for at least ~2.2 s (longer while an update installs), then fade it out.

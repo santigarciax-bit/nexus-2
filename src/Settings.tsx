@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, errText, PROVIDERS, type ProviderId } from './api';
+import { MOBILE } from './device';
 import { addressNote } from './status';
 import { loadTts, setTtsErrorHandler, speakAsync } from './voice';
 
@@ -35,10 +36,11 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
 
   return <div className="page">
     <h1 className="page-title">Settings</h1>
-    <div className="mode-pick">
+    {MOBILE ? <p className="muted">Phones and tablets use your own API keys. Basic mode, which needs no key, is only on computers.</p>
+    : <div className="mode-pick">
       {([['basic', 'Basic', 'No keys. Just sign in and chat.'], ['advanced', 'Advanced', 'Use your own API keys and models.']] as const).map(([id, name, hint]) =>
         <button key={id} className={mode === id ? 'on' : ''} onClick={() => mode !== id && run(api.setSetting('mode', id), `${name} mode on.`)}><b>{name}</b><small>{hint}</small></button>)}
-    </div>
+    </div>}
     {mode === 'basic' && <section className="panel list-panel">
       <div className="panel-heading"><div><h3>Basic mode</h3><p>Your questions are sent to project-nexus-ai.base44.app and its answers come back here. Sign in once; no API keys needed. Connectors and speech recognition need Advanced mode.</p></div></div>
       <div className="provider-row"><b>Nexus account</b>

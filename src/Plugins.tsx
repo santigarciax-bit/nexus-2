@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Check, Code2, Download, Globe, Languages, Lightbulb, ListChecks, Mail, Pencil, Plus, Puzzle, Search, Sparkles, Trash2, Upload, Wand2, X } from 'lucide-react';
 import { api, errText, type Plugin } from './api';
+import { MOBILE } from './device';
 import { HOOK_RULE, safeHookUrl } from './webhookUrl';
 import Connectors from './Connectors';
 
@@ -87,11 +88,11 @@ export default function Plugins() {
   return <div className="page">
     <div className="page-head"><h1 className="page-title">Plug-ins</h1>
       <div className="form-row">
-        <button className="button-secondary" onClick={exportAll}><Download size={15} /> Export</button>
+        {!MOBILE && <button className="button-secondary" onClick={exportAll}><Download size={15} /> Export</button>}
         <button className="button-secondary" onClick={() => file.current?.click()}><Upload size={15} /> Import</button>
         <button className="button-secondary" onClick={() => setForm({ ...blank })}><Plus size={15} /> Create</button>
         <input ref={file} type="file" hidden accept=".json" onChange={e => importFile(e.target.files)} /></div></div>
-    <p className="muted">Add commands to chat — type <code>/</code> in any conversation to use them. Plug-ins only reshape your message or call a web address you choose; they never run code on your PC.</p>
+    <p className="muted">Add commands to chat — type <code>/</code> in any conversation to use them. Plug-ins only reshape your message or call a web address you choose; they never run code on your device.</p>
     {error && <div className="error-note">{error}</div>}
 
     <div className="pl-bar">
