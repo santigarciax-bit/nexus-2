@@ -55,7 +55,8 @@ export const api = {
   runWebhook: (command: string, input: string) => call<string>('run_webhook', { command, input }),
   deleteKey: (provider: ProviderId) => call<void>('delete_key', { provider }),
   getSettings: () => call<Record<string, string>>('get_settings'),
-  setSetting: (key: string, value: string) => call<void>('set_setting', { key, value }),
+  /** Resolves to true when a saved key was removed because an address moved to another site. */
+  setSetting: (key: string, value: string) => call<boolean>('set_setting', { key, value }),
   conversations: () => call<Conversation[]>('list_conversations'),
   messages: (conversationId: number) => call<Message[]>('get_messages', { conversationId }),
   deleteConversation: (conversationId: number) => call<void>('delete_conversation', { conversationId }),

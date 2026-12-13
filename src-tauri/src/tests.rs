@@ -166,6 +166,57 @@ fn an_older_database_is_brought_up_to_date_and_keeps_its_chats() {
     assert!(db.prepare("SELECT sent FROM messages").is_ok());
 }
 
+// ---------- saved keys and service addresses ----------
+
+/// Saves each address in turn and lists the keys that were removed on the way.
+fn removed_keys(setting: &str, addresses: &[&str]) -> Vec<String> {
+    let db = app_db(&[]);
+    let removed = std::cell::RefCell::new(Vec::new());
+    let forget = |name: &str| {
+        removed.borrow_mut().push(name.to_string());
+        Ok(true)
+    };
+    for address in addresses {
+        save_address(&db.lock().unwrap(), setting, address, &forget).unwrap();
+    }
+    removed.into_inner()
+}
+
+#[test]
+fn a_saved_key_is_removed_when_its_address_moves_to_another_site() {
+    for (setting, key) in [("url_custom1", "custom1"), ("url_custom2", "custom2"), ("cloud_url", "nexai"), ("img_url", "image")] {
+        assert_eq!(removed_keys(setting, &["https://openrouter.ai/api/v1", "https://api.groq.com/openai/v1"]), [key], "{setting}");
+    }
+}
+
+#[test]
+fn clearing_an_address_removes_its_key_so_the_next_address_never_gets_it() {
+    assert_eq!(removed_keys("url_custom2", &["https://openrouter.ai/api/v1", "", "https://api.groq.com/openai/v1"]), ["custom2"]);
+}
+
+#[test]
+fn another_port_or_plain_http_counts_as_another_site() {
+    assert_eq!(removed_keys("url_custom1", &["http://localhost:1234/v1", "http://localhost:5678/v1"]), ["custom1"]);
+    assert_eq!(removed_keys("url_custom1", &["https://localhost/v1", "http://localhost/v1"]), ["custom1"]);
+}
+
+#[test]
+fn a_key_stays_for_a_first_address_or_a_change_on_the_same_site() {
+    let same = ["https://openrouter.ai/api/v1", "https://openrouter.ai/api/v2/", "https://OpenRouter.ai:443/api/v2"];
+    assert_eq!(removed_keys("url_custom2", &same), Vec::<String>::new());
+}
+
+#[test]
+fn the_address_is_unchanged_when_the_old_key_cannot_be_removed_or_the_new_one_is_refused() {
+    let db = app_db(&[("custom2", "https://openrouter.ai/api/v1")]);
+    let db = db.lock().unwrap();
+    let locked = |_: &str| Err("the key store is locked".to_string());
+    assert!(save_address(&db, "url_custom2", "https://api.groq.com/openai/v1", &locked).is_err());
+    let untouched = |name: &str| -> CmdResult<bool> { panic!("removed {name} for a refused address") };
+    assert!(save_address(&db, "url_custom2", "http://example.com/v1", &untouched).is_err());
+    assert_eq!(read_setting(&db, "url_custom2"), "https://openrouter.ai/api/v1");
+}
+
 // ---------- knowledge base ----------
 
 fn note(db: &Connection, title: &str, content: &str) {

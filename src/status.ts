@@ -10,3 +10,8 @@ export function systemStatus(mode: string, signedIn: boolean | null, connected: 
     ? { ready: true, pill: `${connected} provider${connected > 1 ? 's' : ''} connected`, core: 'Online' }
     : { ready: false, pill: 'No providers connected', core: 'Needs a key' };
 }
+
+/** What Settings says after an address is saved. A saved key never moves with an address to another site. */
+export function addressNote(label: string, keyRemoved: boolean) {
+  return keyRemoved ? `${label} saved. It points to another site, so its old key was removed: paste the key for the new one.` : `${label} saved.`;
+}

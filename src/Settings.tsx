@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, errText, PROVIDERS, type ProviderId } from './api';
+import { addressNote } from './status';
 import { loadTts, setTtsErrorHandler, speakAsync } from './voice';
 
 export default function Settings({ onChanged }: { onChanged: () => void }) {
@@ -9,7 +10,8 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
   const [note, setNote] = useState('');
   const load = () => { api.keyStatus().then(setStatus); api.getSettings().then(setSettings); };
   useEffect(() => { load(); }, []);
-  const run = (p: Promise<unknown>, ok: string) => p.then(() => { setNote(ok); load(); onChanged(); }).catch(e => setNote(errText(e)));
+  const run = <T,>(p: Promise<T>, ok: string | ((result: T) => string)) =>
+    p.then(result => { setNote(typeof ok === 'function' ? ok(result) : ok); load(); onChanged(); }).catch(e => setNote(errText(e)));
   // The box is emptied only once the key is safely stored, so a failed save loses nothing.
   const saveKey = (id: ProviderId, label: string) => run(api.setKey(id, keys[id]).then(() => setKeys(k => ({ ...k, [id]: '' }))), `${label} key saved.`);
   const saved = (settings.order ?? '').split(',').filter(id => PROVIDERS.some(p => p.id === id)) as ProviderId[];
@@ -73,7 +75,7 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
         <b>Cloud {n + 2}</b>
         <span className={status[id] ? 'green' : 'muted'}>{status[id] ? '● Ready' : settings['url_' + id]?.trim() ? 'Needs a key' : 'Not set'}</span>
         <input placeholder="https://api.example.com/v1" defaultValue={settings['url_' + id]} key={'u' + id + (settings['url_' + id] ?? '')} aria-label={`Cloud ${n + 2} URL`}
-          onBlur={e => e.target.value !== (settings['url_' + id] ?? '') && run(api.setSetting('url_' + id, e.target.value), `Cloud ${n + 2} URL saved.`)} />
+          onBlur={e => e.target.value !== (settings['url_' + id] ?? '') && run(api.setSetting('url_' + id, e.target.value), removed => addressNote(`Cloud ${n + 2} URL`, removed))} />
         <input className="model-input" placeholder="model name" defaultValue={settings['model_' + id]} key={'m' + id + (settings['model_' + id] ?? '')} aria-label={`Cloud ${n + 2} model`}
           onBlur={e => e.target.value !== (settings['model_' + id] ?? '') && run(api.setSetting('model_' + id, e.target.value), `Cloud ${n + 2} model saved.`)} />
         <input type="password" autoComplete="off" className="model-input" placeholder="API key" value={keys[id] ?? ''} onChange={e => setKeys({ ...keys, [id]: e.target.value })} aria-label={`Cloud ${n + 2} key`} />
@@ -87,7 +89,7 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
         <select value={settings.img_mode ?? 'pollinations'} onChange={e => run(api.setSetting('img_mode', e.target.value), 'Image mode saved.')} aria-label="Image mode">
           <option value="pollinations">Free (Pollinations)</option><option value="compat">Custom service</option></select>
         {settings.img_mode === 'compat' && <>
-          <input placeholder="https://api.example.com/v1" defaultValue={settings.img_url} key={'iu' + (settings.img_url ?? '')} aria-label="Image service URL" onBlur={e => e.target.value !== (settings.img_url ?? '') && run(api.setSetting('img_url', e.target.value), 'Image URL saved.')} />
+          <input placeholder="https://api.example.com/v1" defaultValue={settings.img_url} key={'iu' + (settings.img_url ?? '')} aria-label="Image service URL" onBlur={e => e.target.value !== (settings.img_url ?? '') && run(api.setSetting('img_url', e.target.value), removed => addressNote('Image URL', removed))} />
           <input className="model-input" placeholder="model" defaultValue={settings.img_model} key={'im' + (settings.img_model ?? '')} aria-label="Image model" onBlur={e => e.target.value !== (settings.img_model ?? '') && run(api.setSetting('img_model', e.target.value), 'Image model saved.')} />
           <input type="password" autoComplete="off" className="model-input" placeholder={status.image ? 'Replace key…' : 'API key (optional)'} value={keys.image ?? ''} onChange={e => setKeys({ ...keys, image: e.target.value })} aria-label="Image key" />
           <button className="button-secondary" disabled={!keys.image?.trim()} onClick={() => saveKey('image', 'Image')}>Save key</button></>}
@@ -123,6 +125,6 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
         <button className="button-secondary" disabled={i === order.length - 1} onClick={() => move(id, 1)}>↓</button></div>)}
     </section>
     </>}
-    {note && <div className="demo-note">{note}</div>}
+    {note && <div className="demo-note settings-note" role="status">{note}</div>}
   </div>;
 }

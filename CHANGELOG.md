@@ -41,6 +41,7 @@ Add a section here for every release. The release workflow copies it to the GitH
 - The storage meter shows the disk that holds the app's data.
 - Online voice audio is no longer mistaken for an error message.
 - Plug-in names are counted in letters, not bytes, and descriptions are limited to 200 characters.
+- Changing an AI service's address to another site removes the key saved for the old one, so it is never sent to the new one. Paste the key for the new address.
 
 ## v0.1.7 — 2026-12-10
 

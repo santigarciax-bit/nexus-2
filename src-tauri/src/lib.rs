@@ -239,24 +239,45 @@ fn service_url(value: &str) -> CmdResult<String> {
     Ok(v.to_string())
 }
 
+/// Saves the address of an AI service. A saved key was meant for the site it was used with, so when the
+/// address moves to another site (or is cleared) the key is removed first and never reaches the new one.
+/// A first address keeps a key that was pasted before it. Returns true if a key was removed.
+fn save_address(db: &Connection, setting: &str, value: &str, forget: &dyn Fn(&str) -> CmdResult<bool>) -> CmdResult<bool> {
+    let v = service_url(value)?;
+    let key = match setting {
+        "url_custom1" => "custom1",
+        "url_custom2" => "custom2",
+        "cloud_url" => "nexai",
+        "img_url" => "image",
+        _ => return Err("Unknown setting".into()),
+    };
+    // Scheme, host and port; the path may change freely.
+    let site = |u: &str| reqwest::Url::parse(u).ok().map(|u| u.origin().ascii_serialization());
+    let old = read_setting(db, setting);
+    let removed = !old.is_empty() && site(&old) != site(&v) && forget(key)?;
+    db.execute(
+        "INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2",
+        params![setting, v],
+    )
+    .map_err(err)?;
+    Ok(removed)
+}
+
 #[tauri::command]
-fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<()> {
+fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<bool> {
     let value = value.trim().to_string();
     if !KNOWN_SETTINGS.contains(&key.as_str()) {
         return Err("Unknown setting".into());
     }
     if key == "cloud_url" || key == "img_url" || key.starts_with("url_custom") {
-        let v = service_url(&value)?;
-        return state
-            .db
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2",
-                params![key, v],
-            )
-            .map(|_| ())
-            .map_err(err);
+        let forget = |name: &str| -> CmdResult<bool> {
+            let had = get_key(name).is_some();
+            if had {
+                delete_key(name.to_string())?;
+            }
+            Ok(had)
+        };
+        return save_address(&state.db.lock().unwrap(), &key, &value, &forget);
     }
     if key == "stt_source" && !["nexai", "openrouter", "custom1", "custom2"].contains(&value.as_str()) {
         return Err("Invalid speech source".into());
@@ -285,7 +306,7 @@ fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<
             params![key, value],
         )
         .map_err(err)?;
-    Ok(())
+    Ok(false)
 }
 
 // ---------- conversations ----------
