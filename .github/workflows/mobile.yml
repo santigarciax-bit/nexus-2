@@ -86,7 +86,11 @@ jobs:
           set +o pipefail
           yes | "$manager/sdkmanager" "$image" emulator platform-tools > /dev/null
           set -o pipefail
+          # Say where virtual devices live: left to themselves the two tools pick different folders.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$manager/avdmanager" create avd -n test -k "$image" -d pixel_7
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -qx test || { echo "::error::The emulator cannot see the virtual device"; exit 1; }
           "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect &
           adb="$ANDROID_HOME/platform-tools/adb"
           timeout 600 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 5; done'

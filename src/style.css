@@ -126,6 +126,7 @@ html.mobile .topbar{height:calc(64px + env(safe-area-inset-top));padding-top:env
 html.mobile .sidebar{padding-top:calc(23px + env(safe-area-inset-top));padding-bottom:env(safe-area-inset-bottom);overflow-y:auto}
 html.mobile .content{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
 html.mobile .chat-layout{height:calc(100dvh - 130px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+html.mobile .hero-footer{position:static;height:auto;flex-wrap:wrap;gap:10px 24px;margin-top:16px;padding:12px 0}
 
 @media (max-width:899px){
 html.mobile .main{margin-left:0;min-width:0}
@@ -147,7 +148,6 @@ html.mobile .hero{min-height:0;padding:18px 16px 0}
 html.mobile .hero-copy{max-width:none}
 html.mobile .core-visual{display:none}
 html.mobile .suggestions{flex-wrap:wrap}
-html.mobile .hero-footer{position:static;height:auto;flex-wrap:wrap;gap:10px;margin-top:16px;padding:12px 0}
 html.mobile .stats-grid{grid-template-columns:repeat(2,1fr)}
 html.mobile .lower-grid,html.mobile .bottom-grid,html.mobile .mode-pick{grid-template-columns:1fr}
 html.mobile .card-grid,html.mobile .pl-grid{grid-template-columns:1fr}

@@ -3,7 +3,9 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, path::{Path, PathBuf}, sync::Mutex, time::Duration};
-use sysinfo::{Disks, System};
+#[cfg(desktop)]
+use sysinfo::Disks;
+use sysinfo::System;
 use tauri::{Manager, State};
 
 #[cfg(desktop)]
@@ -1712,8 +1714,7 @@ fn get_stats(state: State<AppState>) -> Stats {
         };
         (sys.global_cpu_usage(), mem)
     };
-    let disks: Vec<(PathBuf, u64, u64)> = Disks::new_with_refreshed_list().iter().map(|d| (d.mount_point().to_path_buf(), d.total_space(), d.available_space())).collect();
-    let storage = storage_used(&state.data_dir, &disks);
+    let storage = storage_percent(&state.data_dir);
 
     let db = state.db.lock().unwrap();
     let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap_or(0);
@@ -1729,13 +1730,40 @@ fn get_stats(state: State<AppState>) -> Stats {
     }
 }
 
+#[cfg(desktop)]
+fn storage_percent(data_dir: &Path) -> f32 {
+    let disks: Vec<(PathBuf, u64, u64)> = Disks::new_with_refreshed_list().iter().map(|d| (d.mount_point().to_path_buf(), d.total_space(), d.available_space())).collect();
+    storage_used(data_dir, &disks)
+}
+
+/// Phones ask the filesystem that holds the app's data: inside the iOS sandbox the list of
+/// mounted disks that computers use has no usable entry, so the meter read 0%.
+#[cfg(mobile)]
+fn storage_percent(data_dir: &Path) -> f32 {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(data_dir.as_os_str().as_bytes()) else { return 0.0 };
+    // SAFETY: an all-zero statvfs is valid, `path` is NUL-terminated, and the call only writes `stats`.
+    let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(path.as_ptr(), &mut stats) } != 0 {
+        return 0.0;
+    }
+    let block = stats.f_frsize as u64;
+    used_percent(stats.f_blocks as u64 * block, stats.f_bavail as u64 * block)
+}
+
+/// How much of a disk is used, in percent; 0 when its size is unknown.
+fn used_percent(total: u64, free: u64) -> f32 {
+    if total == 0 { 0.0 } else { total.saturating_sub(free) as f32 / total as f32 * 100.0 }
+}
+
 /// How full the disk holding the app's data is: the one mounted closest above that folder.
+#[cfg(desktop)]
 fn storage_used(data_dir: &Path, disks: &[(PathBuf, u64, u64)]) -> f32 {
     disks
         .iter()
         .filter(|(mount, total, _)| *total > 0 && data_dir.starts_with(mount))
         .max_by_key(|(mount, _, _)| mount.components().count())
-        .map_or(0.0, |(_, total, free)| total.saturating_sub(*free) as f32 / *total as f32 * 100.0)
+        .map_or(0.0, |(_, total, free)| used_percent(*total, *free))
 }
 
 /// Creates the tables, brings older databases up to date and adds the starter plug-ins and agents.
