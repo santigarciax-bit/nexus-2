@@ -27,8 +27,13 @@ case "$PKG" in
   *.deb) sudo apt-get update -qq || true
          sudo apt-get install -y "./$PKG" 2>/dev/null || sudo apt-get install -y "$PKG"
          sudo apt-get install -y gnome-keyring speech-dispatcher 2>/dev/null || true ;;
-  *.AppImage) mkdir -p "$HOME/.local/bin"; install -m 755 "$PKG" "$HOME/.local/bin/nexus.AppImage"
-              echo "Installed to ~/.local/bin/nexus.AppImage - run it with: ~/.local/bin/nexus.AppImage" ;;
+  *.AppImage) mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
+              install -m 755 "$PKG" "$HOME/.local/bin/nexus.AppImage"
+              # An AppImage adds no menu entry by itself, so write one.
+              printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=N.E.X.U.S. 2.0' 'Comment=Personal AI command center' \
+                "Exec=\"$HOME/.local/bin/nexus.AppImage\"" 'Icon=applications-science' 'Terminal=false' 'Categories=Utility;' \
+                > "$HOME/.local/share/applications/nexus.desktop"
+              echo "Installed to ~/.local/bin/nexus.AppImage and added to your applications menu." ;;
   *) echo "Unknown package type"; exit 1;;
 esac
 echo "${C}Done.${N} Launch N.E.X.U.S. from your applications menu."

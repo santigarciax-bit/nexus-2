@@ -1,15 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, Trash2, Wand2 } from 'lucide-react';
 import { api, errText, type ImageMeta } from './api';
 
 function Thumb({ meta, onDelete }: { meta: ImageMeta; onDelete: () => void }) {
   const [src, setSrc] = useState('');
-  useEffect(() => { api.image(meta.id).then(setSrc).catch(() => {}); }, [meta.id]);
-  return <figure className="image-card">
+  const card = useRef<HTMLElement>(null);
+  // Every picture is listed, so each one is only fetched when it comes near the screen.
+  useEffect(() => {
+    const load = () => { api.image(meta.id).then(setSrc).catch(() => {}); };
+    if (!card.current || !('IntersectionObserver' in window)) { load(); return; }
+    const seen = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) { seen.disconnect(); load(); } }, { rootMargin: '600px' });
+    seen.observe(card.current);
+    return () => seen.disconnect();
+  }, [meta.id]);
+  return <figure className="image-card" ref={card}>
     {src ? <img src={src} alt={meta.prompt} /> : <div className="image-ph" />}
     <figcaption>{meta.prompt}</figcaption>
     <div className="card-actions">
-      <a className="button-secondary" href={src} download={`nexus-${meta.id}.png`}><Download size={14} /> Save</a>
+      {src && <a className="button-secondary" href={src} download={`nexus-${meta.id}.png`}><Download size={14} /> Save</a>}
       <button className="icon-btn" aria-label="Delete image" onClick={onDelete}><Trash2 size={15} /></button>
     </div>
   </figure>;

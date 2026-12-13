@@ -17,6 +17,7 @@ export default function Connectors() {
   const [token, setToken] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const [note, setNote] = useState('');
   const load = () => {
     api.connectors().then(setList).catch(e => setNote(errText(e)));
@@ -26,8 +27,10 @@ export default function Connectors() {
   const run = async (p: Promise<unknown>, ok: string) => {
     setBusy(true); setNote('');
     try { await p; setNote(ok); setToken(''); setSecret(''); setOpen(null); } catch (e) { setNote(errText(e)); }
-    setBusy(false); load();
+    setBusy(false); setSigningIn(false); load();
   };
+  // Sign-ins wait for the browser, so they can be given up on.
+  const signIn = (p: Promise<unknown>, ok: string) => { setSigningIn(true); run(p, ok); };
 
   return <div className="conn">
     <div className="panel conn-auto">
@@ -35,6 +38,7 @@ export default function Connectors() {
       <label className="pl-switch"><input type="checkbox" checked={auto} aria-label="Let the AI use connected services" onChange={e => { setAuto(e.target.checked); api.setSetting('connectors_auto', e.target.checked ? '1' : '0').catch(x => setNote(errText(x))); }} /><span /></label>
     </div>
     {note && <div className="demo-note">{note}</div>}
+    {signingIn && <div className="demo-note">Waiting for you to sign in in your browser. <button className="button-secondary" onClick={() => api.cancelSignIn().catch(e => setNote(errText(e)))}>Cancel sign-in</button></div>}
     <div className="pl-grid">
       {list.map(c => {
         const Icon = ICON[c.id] ?? Plug; const h = HUE[c.id] ?? 200;
@@ -43,9 +47,10 @@ export default function Connectors() {
             <div className="pl-icon" style={{ background: `hsl(${h} 45% 20%)`, color: `hsl(${h} 90% 78%)` }}><Icon size={20} /></div>
             <div className="pl-body"><b>{c.name}</b><small>{c.description}</small><em>{c.connected ? '● Connected' : EXAMPLE[c.id]}</em></div>
             {c.connected
-              ? <button className="button-secondary" disabled={busy} onClick={() => run(api.disconnectConnector(c.id), `${c.name} disconnected.`)}>Disconnect</button>
+              ? <button className="button-secondary" disabled={busy} title={c.kind === 'google' ? 'Gmail, Calendar and Drive share one Google sign-in' : undefined}
+                onClick={() => run(api.disconnectConnector(c.id), c.kind === 'google' ? 'Google disconnected: Gmail, Calendar and Drive.' : `${c.name} disconnected.`)}>{c.kind === 'google' ? 'Disconnect all Google' : 'Disconnect'}</button>
               : c.one_click
-                ? <button className="conn-signin" disabled={busy} onClick={() => run(api.githubConnect(), `${c.name} connected.`)}>{busy ? 'Finish in your browser…' : `Sign in with ${c.name}`}</button>
+                ? <button className="conn-signin" disabled={busy} onClick={() => signIn(api.githubConnect(), `${c.name} connected.`)}>{busy ? 'Finish in your browser…' : `Sign in with ${c.name}`}</button>
                 : <span className="conn-soon">Coming soon</span>}
           </div>
           {!c.connected && <button className="conn-adv" onClick={() => setOpen(open === c.id ? null : c.id)}>{open === c.id ? 'Hide advanced setup' : 'Advanced setup (for developers)'}</button>}
@@ -56,11 +61,11 @@ export default function Connectors() {
                 <button className="button-secondary" disabled={busy || !token.trim()}>Save</button></div>
             </form>
             : <form className="conn-form" onSubmit={e => e.preventDefault()}>
-              <small>One-time setup (about 5 minutes): at console.cloud.google.com create a project, enable the Gmail, Google Calendar and Google Drive APIs, add yourself as a test user on the OAuth consent screen, then create an OAuth client of type “Desktop app” and paste its ID and secret. One sign-in covers Gmail, Calendar and Drive (read-only).</small>
+              <small>One-time setup (about 5 minutes): at console.cloud.google.com create a project, enable the Gmail, Google Calendar and Google Drive APIs, set up the OAuth consent screen and press “Publish app” (left in “Testing”, Google signs you out every 7 days), then create an OAuth client of type “Desktop app” and paste its ID and secret. Google may warn that the app is unverified; it is your own, so you can continue. One sign-in covers Gmail, Calendar and Drive (read-only).</small>
               <input placeholder="Client ID" value={clientId} onChange={e => setClientId(e.target.value)} aria-label="Google client ID" />
               <input type="password" autoComplete="off" placeholder={`Client secret (stored in ${VAULT})`} value={secret} onChange={e => setSecret(e.target.value)} aria-label="Google client secret" />
               <div className="form-row">
-                <button className="button-secondary" disabled={busy || !clientId.trim()} onClick={() => run(api.googleSaveClient(clientId, secret).then(() => api.googleConnect()), 'Signed in with Google — Gmail, Calendar and Drive are connected.')}>{busy ? 'Waiting for sign-in in your browser…' : 'Save and sign in with Google'}</button>
+                <button className="button-secondary" disabled={busy || !clientId.trim()} onClick={() => signIn(api.googleSaveClient(clientId, secret).then(() => api.googleConnect()), 'Signed in with Google — Gmail, Calendar and Drive are connected.')}>{busy ? 'Waiting for sign-in in your browser…' : 'Save and sign in with Google'}</button>
               </div>
             </form>)}
         </div>;

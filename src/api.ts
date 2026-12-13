@@ -43,6 +43,7 @@ export const api = {
   deletePlugin: (id: number) => call<void>('delete_plugin', { id }),
   connectors: () => call<Connector[]>('connector_status'),
   setConnectorToken: (id: string, token: string) => call<void>('connector_set_token', { id, token }),
+  cancelSignIn: () => call<void>('cancel_sign_in'),
   disconnectConnector: (id: string) => call<void>('connector_disconnect', { id }),
   googleSaveClient: (clientId: string, clientSecret: string) => call<void>('google_save_client', { clientId, clientSecret }),
   googleConnect: () => call<void>('google_connect'),
@@ -58,8 +59,8 @@ export const api = {
   conversations: () => call<Conversation[]>('list_conversations'),
   messages: (conversationId: number) => call<Message[]>('get_messages', { conversationId }),
   deleteConversation: (conversationId: number) => call<void>('delete_conversation', { conversationId }),
-  send: (conversationId: number | null, content: string, provider: string, agentId: number | null, useKnowledge: boolean, voice = false, style = '', attachments: AttachmentIn[] = []) =>
-    call<{ conversation_id: number; message: Message }>('send_message', { conversationId, content, provider, agentId, useKnowledge, voice, style: style || null, attachments }),
+  send: (conversationId: number | null, content: string, provider: string, agentId: number | null, useKnowledge: boolean, voice = false, style = '', attachments: AttachmentIn[] = [], shown?: string) =>
+    call<{ conversation_id: number; message: Message }>('send_message', { conversationId, content, provider, agentId, useKnowledge, voice, style: style || null, attachments, shown: shown ?? null }),
   attachment: (id: number) => call<string>('get_attachment', { id }),
   feedbackAddress: () => call<string>('feedback_address'),
   openTestMachines: (system?: string) => call<void>('open_test_machines', { system: system ?? null }),

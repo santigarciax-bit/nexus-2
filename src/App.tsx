@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AudioLines, Blocks, Bot, BrainCircuit, ImageIcon, Cpu, Database, Gauge, LayoutDashboard, ListTodo, LockKeyhole, MessageSquare, MessageSquarePlus, Network, Send, Settings2, ShieldCheck, Sparkles, Zap } from 'lucide-react';
 import { api, errText, inTauri, PROVIDERS, VAULT, type Conversation, type Mission, type Stats } from './api';
+import { localStamp } from './when';
+import { systemStatus } from './status';
 import Chat from './Chat';
 import Agents from './Agents';
 import Knowledge from './Knowledge';
@@ -27,6 +29,8 @@ export default function App() {
   const [pending, setPending] = useState('');
   const [startAgent, setStartAgent] = useState<number | null>(null);
   const [basic, setBasic] = useState(false);
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  useEffect(() => { if (basic && page === 'Command center') api.basicStatus().then(setSignedIn).catch(() => setSignedIn(false)); }, [basic, page]);
   const [feedback, setFeedback] = useState(false);
   const [error, setError] = useState('');
 
@@ -39,6 +43,7 @@ export default function App() {
 
   function submit(e: React.FormEvent) { e.preventDefault(); if (prompt.trim()) { setPending(prompt.trim()); setPrompt(''); setPage('Conversations'); } }
   const connected = PROVIDERS.filter(p => keys[p.id]);
+  const status = systemStatus(basic ? 'basic' : 'advanced', signedIn, connected.length);
   const date = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date()).toUpperCase();
 
   return <div className="app-shell"><aside className="sidebar">
@@ -50,7 +55,7 @@ export default function App() {
     <UpdateBanner />
     {feedback && <Feedback onClose={() => setFeedback(false)} />}
     <header className="topbar"><div className="crumb"><span>Workspace</span><span className="slash">/</span><b>{page}</b></div>
-      <div className="top-actions"><div className="system-pill"><i />{connected.length ? connected.length + ' provider' + (connected.length > 1 ? 's' : '') + ' connected' : 'No providers connected'}</div></div></header>
+      <div className="top-actions"><div className={'system-pill' + (status.ready ? '' : ' off')}><i />{status.pill}</div></div></header>
     <div className="content">
       {error && <div className="error-note">{error}</div>}
       {page === 'Conversations' && <Chat initialPrompt={pending} onConsumed={() => setPending('')} onChanged={refresh} startAgent={startAgent} onStartConsumed={() => setStartAgent(null)} />}
@@ -69,17 +74,17 @@ export default function App() {
           <form className="prompt-box" onSubmit={submit}><Sparkles size={17} /><input value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="Ask anything, or describe a mission..." /><button aria-label="Send prompt"><Send size={16} /></button></form>
           <div className="suggestions"><span>TRY</span>{['Summarize my missions', 'Research an idea', 'Plan my week'].map(s => <button key={s} onClick={() => setPrompt(s)}>{s}</button>)}</div>
         </div>
-        <div className="core-visual"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="orbit orbit-three" /><div className="core"><BrainCircuit size={35} /></div><div className="orbit-dot dot-a" /><div className="orbit-dot dot-b" /><div className="orbit-dot dot-c" /><div className="core-caption"><span>CORE SYSTEM</span><b>{connected.length ? 'Online' : 'Needs a key'}</b></div></div>
-        <div className="hero-footer">{PROVIDERS.map(p => <div key={p.id}><span className="foot-label">{p.name.toUpperCase()}</span><div className="provider"><b>{p.name}</b>{keys[p.id] ? <span className="configured green">Connected</span> : <span className="offline">Not connected</span>}</div></div>)}
-          <button className="connect-link" onClick={() => setPage('Settings')}><LockKeyhole size={14} /> Configure providers</button></div></section>
+        <div className="core-visual"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="orbit orbit-three" /><div className="core"><BrainCircuit size={35} /></div><div className="orbit-dot dot-a" /><div className="orbit-dot dot-b" /><div className="orbit-dot dot-c" /><div className="core-caption"><span>CORE SYSTEM</span><b>{status.core}</b></div></div>
+        <div className="hero-footer">{basic ? <div><span className="foot-label">BASIC MODE</span><div className="provider"><b>Nexus account</b>{signedIn ? <span className="configured green">Signed in</span> : <span className="offline">{signedIn === null ? 'Checking…' : 'Not signed in'}</span>}</div></div> : PROVIDERS.map(p => <div key={p.id}><span className="foot-label">{p.name.toUpperCase()}</span><div className="provider"><b>{p.name}</b>{keys[p.id] ? <span className="configured green">Connected</span> : <span className="offline">Not connected</span>}</div></div>)}
+          <button className="connect-link" onClick={() => setPage('Settings')}><LockKeyhole size={14} /> {basic ? (signedIn ? 'Open Settings' : 'Sign in') : 'Configure providers'}</button></div></section>
         <div className="section-heading"><div><h3>Live overview</h3><p>Real data from your workspace and this device</p></div></div>
         <section className="stats-grid">{([
-          ['Providers connected', stats?.providers_connected ?? 0, 'of ' + PROVIDERS.length, <Zap />], ['Missions open', stats?.missions_open ?? 0, 'of ' + (stats?.missions_total ?? 0), <ListTodo />],
+          basic ? ['Nexus account', signedIn ? 'On' : 'Off', signedIn ? 'signed in' : '', <Zap />] as const : ['Providers connected', stats?.providers_connected ?? 0, 'of ' + PROVIDERS.length, <Zap />] as const, ['Missions open', stats?.missions_open ?? 0, 'of ' + (stats?.missions_total ?? 0), <ListTodo />],
           ['Conversations', stats?.conversations ?? 0, (stats?.messages ?? 0) + ' messages', <Database />], ['CPU load', pct(stats?.cpu ?? 0) + '%', '', <Gauge />]] as const)
           .map(([label, value, sub, icon]) => <div className="stat-card" key={label}><div className="stat-top"><span>{label}</span>{icon}</div><div className="stat-value">{value}{sub && <small> {sub}</small>}</div></div>)}</section>
         <div className="lower-grid">
           <section className="panel"><div className="panel-heading"><div><h3>Recent conversations</h3><p>Pick up where you left off</p></div></div>
-            {convs.slice(0, 5).map(c => <div className="feed-event" key={c.id}><div className="event-info"><b>{c.title}</b><span>{c.created}</span></div></div>)}
+            {convs.slice(0, 5).map(c => <div className="feed-event" key={c.id}><div className="event-info"><b>{c.title}</b><span>{localStamp(c.created)}</span></div></div>)}
             {!convs.length && <small className="muted">Nothing yet — ask something above.</small>}
             <button className="panel-link" onClick={() => setPage('Conversations')}>Open conversations →</button></section>
           <section className="panel"><div className="panel-heading"><div><h3>Open missions</h3><p>What's on your plate</p></div></div>

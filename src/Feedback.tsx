@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import { X } from 'lucide-react';
 import { api, errText } from './api';
+import { fitForEmail } from './feedbackText';
 
 const KINDS = ['Problem', 'Idea', 'Question', 'Other'];
 
@@ -27,10 +28,11 @@ export default function Feedback({ onClose }: { onClose: () => void }) {
   const info = `\n\n---\nN.E.X.U.S. ${version}${mode ? ` · ${mode} mode` : ''} · ${navigator.userAgent.match(/\(([^)]*)\)/)?.[1] ?? navigator.platform}`;
   const subject = `N.E.X.U.S. feedback: ${kind}`;
   const body = text.trim() + (withInfo ? info : '');
+  const mail = fitForEmail(text.trim(), withInfo ? info : '');
 
   async function send() {
     setNote('');
-    try { await api.feedbackSend(subject, body); setNote('Your mail app should open with the message ready. Press send there. If nothing opened, use “Copy”.'); }
+    try { await api.feedbackSend(subject, mail.body); setNote('Your mail app should open with the message ready. Press send there. If nothing opened, use “Copy”.'); }
     catch (e) { setNote(errText(e)); }
   }
   async function copy() {
@@ -45,6 +47,7 @@ export default function Feedback({ onClose }: { onClose: () => void }) {
       <div className="fb-kinds">{KINDS.map(k => <button key={k} className={k === kind ? 'on' : ''} onClick={() => setKind(k)}>{k}</button>)}</div>
       <textarea autoFocus rows={7} placeholder="What's on your mind?" value={text} onChange={e => setText(e.target.value)} aria-label="Feedback" />
       <label className="check"><input type="checkbox" checked={withInfo} onChange={e => setWithInfo(e.target.checked)} /> Include the app version and system (never your chats, keys or files)</label>
+      {mail.cut && <div className="demo-note">This is too long to send whole by email, so the end will be cut off. To send all of it, use “Copy” and paste it into an email.</div>}
       {note && <div className="demo-note">{note}</div>}
       <div className="form-row"><button className="conn-signin" disabled={!text.trim()} onClick={send}>Send by email</button>
         <button className="button-secondary" disabled={!text.trim()} onClick={copy}>Copy</button></div>

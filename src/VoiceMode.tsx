@@ -28,7 +28,7 @@ export default function VoiceMode({ onChanged }: { onChanged: () => void }) {
   voiceRef.current = voice;
 
   useEffect(() => {
-    Promise.all([api.keyStatus(), api.getSettings()]).then(([k, s]) => setReady(!!(k as Record<string, boolean>)[s.stt_source ?? 'nexai'])).catch(() => setReady(false));
+    Promise.all([api.keyStatus(), api.getSettings()]).then(([k, s]) => { const source = s.stt_source ?? 'nexai'; setReady(!!(k as Record<string, boolean>)[source] && (source !== 'nexai' || !!s.cloud_url)); }).catch(() => setReady(false));
     loadTts(); setTtsErrorHandler(setError);
     const load = () => setVoices(listVoices());
     load();

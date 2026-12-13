@@ -1,4 +1,5 @@
 import { api } from './api';
+import { speakPieces } from './speakPieces';
 
 // Replies are spoken with Windows voices (free, offline) or an OpenRouter voice such as Fish Audio S3 Pro.
 export const canSpeak = () => 'speechSynthesis' in window;
@@ -70,7 +71,7 @@ export function findVoice(name?: string): SpeechSynthesisVoice | undefined {
 export type SpeakOpts = { rate?: number; pitch?: number };
 function speakNative(text: string, voiceName?: string, opts: SpeakOpts = {}): Promise<void> {
   return new Promise(resolve => {
-    if (!canSpeak()) return resolve();
+    if (!canSpeak()) { onTtsError?.('This computer has no system voice, so this reply is not read aloud. You can choose an OpenRouter voice in Settings → Voice.'); return resolve(); }
     const synth = window.speechSynthesis;
     synth.cancel();
     const clean = text.replace(/```[\s\S]*?```/g, ' code block ').replace(/[*_#`>~]/g, '').trim().slice(0, 4000);
@@ -169,16 +170,11 @@ export async function speakAsync(text: string, voiceName?: string, opts: SpeakOp
   const my = token;
   const clean = text.replace(/```[\s\S]*?```/g, ' code block ').replace(/[*_#`>~]/g, '').trim().slice(0, 4000);
   const chunks = sentenceChunks(clean, 300).map(c => c.trim()).filter(Boolean);
-  try {
-    let next = chunks[0] ? api.synthesize(chunks[0]) : null;
-    for (let i = 0; i < chunks.length && my === token; i++) {
-      const url = await next!;
-      next = i + 1 < chunks.length ? api.synthesize(chunks[i + 1]) : null;   // fetch the next piece while this one plays
-      await playUrl(url, my);
-    }
-  } catch (e) {
-    if (my !== token) return;
-    onTtsError?.((typeof e === 'string' ? e : e instanceof Error ? e.message : 'Voice failed') + ' — using your system voice instead.');
-    return speakNative(text, voiceName, opts);
-  }
+  const failed = await speakPieces(chunks, c => api.synthesize(c), url => playUrl(url, my), () => my === token);
+  if (!failed) return;
+  const { error } = failed;
+  const why = typeof error === 'string' ? error : error instanceof Error ? error.message : 'Voice failed';
+  if (!canSpeak()) { onTtsError?.(why); return; }
+  onTtsError?.(why + ' — using your system voice for the rest.');
+  return speakNative(failed.rest, voiceName, opts);
 }

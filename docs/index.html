@@ -63,11 +63,11 @@ code,pre{font-family:Consolas,'DM Mono',monospace;background:#0b0e16;border:1px 
 </div></div></section>
 <section id="download"><div class="wrap"><h2>Download</h2><p class="lead">Pick your system and press Download.</p>
 <table id="tbl"><tr><th>System</th><th>Download</th></tr>
-<tr><td>Windows 10/11 (x64)</td><td><a class="btn" href="https://github.com/santigarciax-bit/nexus-2/releases/download/v0.1.3/N.E.X.U.S.2.0_0.1.3_x64-setup.exe" download>Download</a><a class="also" href="https://github.com/santigarciax-bit/nexus-2/releases/download/v0.1.3/N.E.X.U.S.2.0_0.1.3_x64_en-US.msi" download>MSI package</a></td></tr>
-<tr><td>macOS — Apple Silicon (M1 and newer)</td><td><a class="btn" href="https://github.com/santigarciax-bit/nexus-2/releases/download/v0.1.3/N.E.X.U.S.2.0_0.1.3_aarch64.dmg" download>Download</a></td></tr>
-<tr><td>macOS — Intel</td><td><a class="btn" href="https://github.com/santigarciax-bit/nexus-2/releases/download/v0.1.3/N.E.X.U.S.2.0_0.1.3_x64.dmg" download>Download</a></td></tr>
-<tr><td>Linux x86_64 (Debian, Ubuntu, Fedora…)</td><td><a class="btn" href="https://github.com/santigarciax-bit/nexus-2/releases/download/v0.1.3/N.E.X.U.S.2.0_0.1.3_amd64.deb" download>Download</a><a class="also" href="https://github.com/santigarciax-bit/nexus-2/releases/download/v0.1.3/N.E.X.U.S.2.0-0.1.3-1.x86_64.rpm" download>Fedora (RPM)</a><a class="also" href="https://github.com/santigarciax-bit/nexus-2/releases/download/v0.1.3/N.E.X.U.S.2.0_0.1.3_amd64.AppImage" download>AppImage</a></td></tr>
-<tr><td>Linux arm64 / Raspberry Pi OS (64-bit)</td><td><a class="btn" href="https://github.com/santigarciax-bit/nexus-2/releases/download/v0.1.3/N.E.X.U.S.2.0_0.1.3_arm64.deb" download>Download</a><a class="also" href="https://github.com/santigarciax-bit/nexus-2/releases/download/v0.1.3/N.E.X.U.S.2.0-0.1.3-1.aarch64.rpm" download>Fedora (RPM)</a><a class="also" href="https://github.com/santigarciax-bit/nexus-2/releases/download/v0.1.3/N.E.X.U.S.2.0_0.1.3_aarch64.AppImage" download>AppImage</a></td></tr></table>
+<tr><td>Windows 10/11 (x64)</td><td><a class="btn" href="https://github.com/santigarciax-bit/nexus-2/releases/latest">Get the latest version</a></td></tr>
+<tr><td>macOS — Apple Silicon (M1 and newer)</td><td><a class="btn" href="https://github.com/santigarciax-bit/nexus-2/releases/latest">Get the latest version</a></td></tr>
+<tr><td>macOS — Intel</td><td><a class="btn" href="https://github.com/santigarciax-bit/nexus-2/releases/latest">Get the latest version</a></td></tr>
+<tr><td>Linux x86_64 (Debian, Ubuntu, Fedora…)</td><td><a class="btn" href="https://github.com/santigarciax-bit/nexus-2/releases/latest">Get the latest version</a></td></tr>
+<tr><td>Linux arm64 / Raspberry Pi OS (64-bit)</td><td><a class="btn" href="https://github.com/santigarciax-bit/nexus-2/releases/latest">Get the latest version</a></td></tr></table>
 <p class="note"><b>macOS says “damaged”?</b> It isn't — the app just isn't notarized by Apple. Drag it to Applications, run <code>xattr -cr "/Applications/N.E.X.U.S. 2.0.app"</code> in Terminal, then open it (or right-click → Open).</p><p class="note">The apps are not code-signed yet. Windows may show SmartScreen: choose “More info → Run anyway”. On macOS, right-click the app and choose Open the first time. 32-bit Raspberry Pi OS is not supported.</p></div></section>
 <section id="setup"><div class="wrap"><h2>Get started in a minute</h2><p class="lead">Two ways to use it. Start with Basic; no keys needed.</p>
 <ol><li>Install and open the app.</li><li><b>Basic:</b> go to <b>Settings → Basic</b>, press <b>Sign in</b> and log in (or create an account). Your questions are answered through <a href="https://project-nexus-ai.base44.app">project-nexus-ai.base44.app</a>.</li><li><b>Advanced:</b> prefer your own models? Choose <b>Settings → Advanced</b> and add an API key, for example a free one from <a href="https://openrouter.ai/keys">openrouter.ai/keys</a>.</li></ol>
@@ -94,8 +94,6 @@ var ROWS=[['Windows 10/11 (x64)',/x64-setup\.exe$/,[[/\.msi$/,'MSI package']]],
 ['macOS — Apple Silicon (M1 and newer)',/aarch64\.dmg$/,[]],['macOS — Intel',/x64\.dmg$/,[]],
 ['Linux x86_64 (Debian, Ubuntu, Fedora…)',/amd64\.deb$/,[[/x86_64\.rpm$/,'Fedora (RPM)'],[/amd64\.AppImage$/,'AppImage']]],
 ['Linux arm64 / Raspberry Pi OS (64-bit)',/arm64\.deb$/,[[/aarch64\.rpm$/,'Fedora (RPM)'],[/aarch64\.AppImage$/,'AppImage']]]];
-// The links written in the table are used until (or unless) GitHub reports the newest ones.
-var BUILT_IN={assets:[].map.call(document.querySelectorAll('#tbl a'),function(l){return {name:l.href.split('/').pop(),browser_download_url:l.href}})};
 function link(a,cls,text){return '<a class="'+cls+'" href="'+a.browser_download_url+'" download>'+text+'</a>'}
 function find(a,re){for(var i=0;i<a.length;i++)if(re.test(a[i].name))return a[i];return null}
 function btn(asset,label,note){return asset?'<a class="btn" href="'+asset.browser_download_url+'" download>'+label+'<small>'+note+'</small></a>':'<a class="btn" href="'+REL+'">'+label+'<small>'+note+'</small></a>'}
@@ -139,7 +137,8 @@ function render(rel){
   if(rows) document.getElementById('tbl').innerHTML='<tr><th>System</th><th>Download</th></tr>'+rows;
 }
 var cached=null; try{cached=JSON.parse(sessionStorage.getItem('nx-rel')||'null')}catch(e){}
-render(cached||BUILT_IN);
+// Until GitHub reports the newest files, every button leads to the latest release page.
+render(cached);
 fetch('https://api.github.com/repos/'+REPO+'/releases/latest',{headers:{Accept:'application/vnd.github+json'}})
  .then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(rel){try{sessionStorage.setItem('nx-rel',JSON.stringify(rel))}catch(e){} render(rel)}).catch(function(){});
 })();

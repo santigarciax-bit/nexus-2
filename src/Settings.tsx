@@ -10,6 +10,8 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
   const load = () => { api.keyStatus().then(setStatus); api.getSettings().then(setSettings); };
   useEffect(() => { load(); }, []);
   const run = (p: Promise<unknown>, ok: string) => p.then(() => { setNote(ok); load(); onChanged(); }).catch(e => setNote(errText(e)));
+  // The box is emptied only once the key is safely stored, so a failed save loses nothing.
+  const saveKey = (id: ProviderId, label: string) => run(api.setKey(id, keys[id]).then(() => setKeys(k => ({ ...k, [id]: '' }))), `${label} key saved.`);
   const saved = (settings.order ?? '').split(',').filter(id => PROVIDERS.some(p => p.id === id)) as ProviderId[];
   const order = [...saved, ...PROVIDERS.map(p => p.id).filter(id => !saved.includes(id))];
   const [cloudUrl, setCloudUrl] = useState<string | null>(null);
@@ -57,7 +59,7 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
       <div className="provider-row"><b>OpenRouter</b>
         <span className={status.openrouter ? 'green' : 'muted'}>{status.openrouter ? '● Connected' : 'Not connected'}</span>
         <input type="password" autoComplete="off" placeholder={status.openrouter ? 'Replace key…' : 'Paste OpenRouter API key…'} value={keys.openrouter ?? ''} onChange={e => setKeys({ ...keys, openrouter: e.target.value })} aria-label="OpenRouter API key" />
-        <button className="button-secondary" disabled={!keys.openrouter?.trim()} onClick={() => { run(api.setKey('openrouter', keys.openrouter), 'OpenRouter key saved.'); setKeys({ ...keys, openrouter: '' }); }}>Save key</button>
+        <button className="button-secondary" disabled={!keys.openrouter?.trim()} onClick={() => saveKey('openrouter', 'OpenRouter')}>Save key</button>
         {status.openrouter && <button className="button-secondary" onClick={() => run(api.deleteKey('openrouter'), 'OpenRouter key removed.')}>Remove</button>}
       </div>
       <div className="provider-row"><b>Model</b>
@@ -75,7 +77,8 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
         <input className="model-input" placeholder="model name" defaultValue={settings['model_' + id]} key={'m' + id + (settings['model_' + id] ?? '')} aria-label={`Cloud ${n + 2} model`}
           onBlur={e => e.target.value !== (settings['model_' + id] ?? '') && run(api.setSetting('model_' + id, e.target.value), `Cloud ${n + 2} model saved.`)} />
         <input type="password" autoComplete="off" className="model-input" placeholder="API key" value={keys[id] ?? ''} onChange={e => setKeys({ ...keys, [id]: e.target.value })} aria-label={`Cloud ${n + 2} key`} />
-        <button className="button-secondary" disabled={!keys[id]?.trim()} onClick={() => { run(api.setKey(id, keys[id]), `Cloud ${n + 2} key saved.`); setKeys({ ...keys, [id]: '' }); }}>Save key</button>
+        <button className="button-secondary" disabled={!keys[id]?.trim()} onClick={() => saveKey(id, `Cloud ${n + 2}`)}>Save key</button>
+        {status[id] && <button className="button-secondary" onClick={() => run(api.deleteKey(id), `Cloud ${n + 2} has no saved key now.`)}>Remove</button>}
       </div>)}
     </section>
     <section className="panel list-panel">
@@ -87,11 +90,11 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
           <input placeholder="https://api.example.com/v1" defaultValue={settings.img_url} key={'iu' + (settings.img_url ?? '')} aria-label="Image service URL" onBlur={e => e.target.value !== (settings.img_url ?? '') && run(api.setSetting('img_url', e.target.value), 'Image URL saved.')} />
           <input className="model-input" placeholder="model" defaultValue={settings.img_model} key={'im' + (settings.img_model ?? '')} aria-label="Image model" onBlur={e => e.target.value !== (settings.img_model ?? '') && run(api.setSetting('img_model', e.target.value), 'Image model saved.')} />
           <input type="password" autoComplete="off" className="model-input" placeholder={status.image ? 'Replace key…' : 'API key (optional)'} value={keys.image ?? ''} onChange={e => setKeys({ ...keys, image: e.target.value })} aria-label="Image key" />
-          <button className="button-secondary" disabled={!keys.image?.trim()} onClick={() => { run(api.setKey('image', keys.image), 'Image key saved.'); setKeys({ ...keys, image: '' }); }}>Save key</button></>}
+          <button className="button-secondary" disabled={!keys.image?.trim()} onClick={() => saveKey('image', 'Image')}>Save key</button></>}
       </div>
     </section>
     <section className="panel list-panel">
-      <div className="panel-heading"><div><h3>Voice</h3><p>Replies are read aloud with your system voices (free, offline). Speech recognition sends your recording to the service chosen here.</p></div></div>
+      <div className="panel-heading"><div><h3>Voice</h3><p>{(settings.tts_source ?? 'windows') === 'openrouter' ? 'Replies are read aloud by an OpenRouter voice, so the reply text is sent to OpenRouter.' : 'Replies are read aloud with your system voices (free, offline).'} Speech recognition sends your recording to the service chosen here.</p></div></div>
       <div className="provider-row">
         <select value={settings.stt_source ?? 'nexai'} onChange={e => run(api.setSetting('stt_source', e.target.value), 'Speech source saved.')} aria-label="Speech recognition source">
           <option value="nexai">NexAi Cloud</option><option value="openrouter">OpenRouter</option><option value="custom1">Cloud 2</option><option value="custom2">Cloud 3</option></select>

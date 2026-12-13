@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Check, Code2, Download, Globe, Languages, Lightbulb, ListChecks, Mail, Pencil, Plus, Puzzle, Search, Sparkles, Trash2, Upload, Wand2, X } from 'lucide-react';
 import { api, errText, type Plugin } from './api';
+import { HOOK_RULE, safeHookUrl } from './webhookUrl';
 import Connectors from './Connectors';
 
 type Draft = { id: number | null; name: string; command: string; description: string; kind: string; target: string };
@@ -10,8 +11,8 @@ const blank: Draft = { id: null, name: '', command: '', description: '', kind: '
 const CATALOG: (Draft & { category: string })[] = [
   { id: null, category: 'Writing', name: 'Proofread', command: 'proofread', description: 'Fix spelling, grammar and punctuation without changing the meaning.', kind: 'prompt', target: 'Proofread the text below. Fix spelling, grammar and punctuation, keep my wording and tone, and list what you changed.\n\n{{input}}' },
   { id: null, category: 'Writing', name: 'Email draft', command: 'email', description: 'Turn rough notes into a clear, polite email.', kind: 'prompt', target: 'Write a clear, polite, concise email from these notes. Include a subject line.\n\n{{input}}' },
-  { id: null, category: 'Writing', name: 'Make shorter', command: 'shorten', description: 'Cut text to the essentials.', kind: 'prompt', target: 'Rewrite the following text to be at least half as long while keeping every key point.\n\n{{input}}' },
-  { id: null, category: 'Learning', name: 'Explain simply', command: 'eli5', description: 'Explain anything as if to a curious beginner.', kind: 'prompt', target: 'Explain the following in very simple words, with one everyday analogy.\n\n{{input}}' },
+  { id: null, category: 'Writing', name: 'Make shorter', command: 'shorten', description: 'Cut text to the essentials.', kind: 'prompt', target: 'Rewrite the following text to be at most half as long while keeping every key point.\n\n{{input}}' },
+  { id: null, category: 'Learning', name: 'Explain like I’m five', command: 'eli5', description: 'Explain anything as if to a curious beginner.', kind: 'prompt', target: 'Explain the following in very simple words, with one everyday analogy.\n\n{{input}}' },
   { id: null, category: 'Learning', name: 'Quiz me', command: 'quiz', description: 'Make a short quiz with answers on any topic.', kind: 'prompt', target: 'Create a 5-question quiz about the topic or text below. Put the answers at the end.\n\n{{input}}' },
   { id: null, category: 'Learning', name: 'Study plan', command: 'plan', description: 'Break a goal into a step-by-step plan.', kind: 'prompt', target: 'Turn this goal into a realistic step-by-step plan with time estimates.\n\n{{input}}' },
   { id: null, category: 'Code', name: 'Code review', command: 'review', description: 'Find bugs and suggest improvements.', kind: 'prompt', target: 'Review this code. List bugs first, then risks, then small improvements. Be specific.\n\n{{input}}' },
@@ -50,6 +51,7 @@ export default function Plugins() {
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!form) return;
+    if (form.kind === 'webhook' && !safeHookUrl(form.target)) { setError(HOOK_RULE); return; }
     try { await api.savePlugin(form); setForm(null); setError(''); refresh(); } catch (err) { setError(errText(err)); }
   }
   function exportAll() {
@@ -67,6 +69,7 @@ export default function Plugins() {
       if (hooks.length && !window.confirm(`This file contains ${hooks.length} web-hook plug-in(s). They send your message text to the URLs inside. Only import files you trust. Continue?`)) return;
       const problems: string[] = [];
       for (const p of list) {
+        if (p.kind === 'webhook' && !safeHookUrl(String(p.target ?? ''))) { problems.push(`/${p.command}: ${HOOK_RULE}`); continue; }
         try { await api.savePlugin({ id: null, name: String(p.name ?? ''), command: String(p.command ?? ''), description: String(p.description ?? ''), kind: String(p.kind ?? ''), target: String(p.target ?? '') }); }
         catch (e) { problems.push(`/${p.command}: ${errText(e)}`); }
       }

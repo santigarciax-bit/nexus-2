@@ -1,49 +1,37 @@
 **Website and downloads: https://santigarciax-bit.github.io/nexus-2/**
 
-# N.E.X.U.S. 2.0 — Desktop starter
+# N.E.X.U.S. 2.0
 
-A cross-platform desktop starter built with **Tauri 2, React, TypeScript, and Rust**. It includes a command-center dashboard and a safe, mock-first structure for future Gemini (primary) and OpenAI (secondary) provider work.
+N.E.X.U.S. (Nexus Intelligence System) is a desktop AI app for Windows, macOS, Linux and Raspberry Pi, built with **Tauri 2, React, TypeScript and Rust**.
 
-> This is a UI and architecture starter. AI calls, agents, durable memory, voice, live device metrics, and provider switching are not implemented. Dashboard figures and events are sample data. No API keys are included or requested.
+## What it does
 
-## Windows setup (PowerShell)
+- Chat with NexAi Cloud, OpenRouter or two more OpenAI-compatible services (including a local server such as Ollama), with automatic fallback.
+- Agents, a knowledge base, missions, voice conversation, image generation and plug-ins (`/commands` and web hooks).
+- Read-only connectors: GitHub, Gmail, Google Calendar, Google Drive, Notion, Linear and Slack.
+- Keys are kept in your system's secure vault; chats and notes stay on your computer. What you ask is sent to whichever service answers.
 
-Install current stable Node.js LTS, Rust using `rustup`, and Visual Studio Build Tools with the **Desktop development with C++** workload. Install WebView2 if needed. See the official [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/#windows).
+## Develop
 
-Open PowerShell in this extracted folder:
+Install Node.js 22.18 or newer, Rust using `rustup`, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. On Windows that means Visual Studio Build Tools with **Desktop development with C++**, including a Windows SDK.
 
 ```powershell
 npm install
-npm run tauri dev
+npm run tauri dev     # the app
+npm test              # tests for the screens' logic and the website
+npm run tauri build   # installers for this system
 ```
 
-For a browser-only preview, run `npm run dev`.
+`npm run dev` on its own serves the screens without the backend.
 
-## Open with Claude Code
+## Where things are
 
-1. Extract the ZIP to an editable folder.
-2. In VS Code, choose **File → Open Folder** and select `nexus-2-desktop`.
-3. Open **Terminal → New Terminal**, then run `claude` (after installing and signing in to Claude Code).
-4. Ask Claude Code to read this README and `ROADMAP.md` before changing the project.
+- `src/`: the screens (React).
+- `src-tauri/`: the backend (Rust): providers, storage, connectors, voice and updates.
+- `docs/`: the website, published with GitHub Pages.
+- `tests/`: what `npm test` runs.
 
-Claude Code is a separate tool; this ZIP does not install it or attach to a running session.
-
-## Architecture
-
-- `src/`: React dashboard and presentation styles; the command center is currently mock UI.
-- `src-tauri/`: Tauri application shell and Rust backend entry point.
-- `src-tauri/capabilities/`: narrow Tauri window permissions.
-- `ROADMAP.md`: incremental implementation plan and security decisions.
-- Future provider requests belong in Rust behind a typed service boundary. Secrets must never reach the React layer.
-
-## Provider credentials
-
-Gemini is the planned primary provider; OpenAI is the planned secondary provider. Neither is wired up yet. Never put keys in source, `.env` files, chat messages, or commits. When implementing providers, use a maintained Tauri plugin or reviewed Rust keyring library for the platform credential vault (Windows Credential Manager, macOS Keychain, Linux Secret Service). Read secrets only in Rust at request time, keep them out of logs, and add clear delete/replace controls. Use mock responses during development.
-
-## Build packages
-
-After installing platform prerequisites, run `npm run tauri build`. Bundles are platform-specific and need each platform's toolchain. This starter includes no signed installers.
-
+Never put keys in source, chat messages or commits. `*.local.json` files are ignored by git and are private: an installer you build with one of them contains those keys, so do not share it.
 
 ## Platforms
 

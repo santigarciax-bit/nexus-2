@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { FileText, Mic, Paperclip, Plus, Send, Square, Trash2, Volume2, X } from 'lucide-react';
 import { api, errText, providerName, PROVIDERS, type Agent, type AttachmentMeta, type Conversation, type Message, type Plugin } from './api';
 import { MAX_FILES, readAttachment, type Pending } from './attach';
+import { filesThatFit, restoreDraft, isSendKey, showsSend, type Pos } from './chatLogic';
+import { HOOK_RULE, safeHookUrl } from './webhookUrl';
+import ReplyText from './ReplyText';
 import { canSpeak, loadTts, setTtsErrorHandler, speak, startRecording, stopSpeaking } from './voice';
 
 /** A picture from the chat, fetched when it scrolls into use. */
@@ -28,6 +31,14 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
   const [basic, setBasic] = useState(false);
   useEffect(() => { api.getSettings().then(s => setBasic(s.mode === 'basic')).catch(() => {}); }, []);
   const [busy, setBusy] = useState(false);
+  // Which chat is on screen, so a reply that arrives late never pulls the person away from another one.
+  const view = useRef(0);
+  const onScreenId = useRef<number | null>(null);
+  const here = (): Pos => ({ view: view.current, conv: onScreenId.current });
+  const [waiting, setWaiting] = useState<Pos | null>(null);
+  const [confirming, setConfirming] = useState<number | null>(null);
+  useEffect(() => { if (confirming === null) return; const t = setTimeout(() => setConfirming(null), 4000); return () => clearTimeout(t); }, [confirming]);
+  const goTo = (id: number | null) => { view.current += 1; onScreenId.current = id; setCurrent(id); };
   const [pending, setPending] = useState<Pending[]>([]);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -37,14 +48,16 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
   const refresh = () => api.conversations().then(setConvs).catch(e => setError(errText(e)));
   useEffect(() => { loadTts(); setTtsErrorHandler(setError); return () => setTtsErrorHandler(null); }, []);
   useEffect(() => { refresh(); api.agents().then(setAgents).catch(() => {}); api.plugins().then(setPlugins).catch(() => {}); }, []);
-  useEffect(() => { if (startAgent !== null) { setCurrent(null); setMsgs([]); setAgentId(startAgent); onStartConsumed(); } }, [startAgent]);
+  useEffect(() => { if (startAgent !== null) { goTo(null); setMsgs([]); setAgentId(startAgent); onStartConsumed(); } }, [startAgent]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs, busy]);
   useEffect(() => { if (initialPrompt) { setText(initialPrompt); onConsumed(); } }, [initialPrompt]);
 
   async function open(id: number | null) {
-    setCurrent(id); setError('');
+    goTo(id); setError('');
     setAgentId(id === null ? null : convs.find(c => c.id === id)?.agent_id ?? null);
-    setMsgs(id === null ? [] : await api.messages(id).catch(e => { setError(errText(e)); return []; }));
+    const asked = view.current;
+    const loaded = id === null ? [] : await api.messages(id).catch(e => { setError(errText(e)); return []; });
+    if (view.current === asked) setMsgs(loaded);
   }
 
   // "/command text" -> prompt template, or the reply of a web-hook plug-in.
@@ -55,6 +68,7 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
     const input = (m[2] ?? '').trim();
     if (!input) throw new Error(`Add some text after /${p.command}`);
     if (p.kind === 'prompt') return p.target.includes('{{input}}') ? p.target.split('{{input}}').join(input) : p.target + '\n\n' + input;
+    if (!safeHookUrl(p.target)) throw new Error(`/${p.command} was not run. ${HOOK_RULE}`);
     const out = await api.runWebhook(p.command, input);
     return `Result from the “${p.name}” plug-in:\n${out}\n\nUser request: ${input}`;
   }
@@ -76,8 +90,9 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
     const list = Array.from(files);
     if (!list.length) return;
     setError('');
-    for (const f of list) {
-      if (pending.length + 1 > MAX_FILES) { setError(`You can attach up to ${MAX_FILES} files per message.`); break; }
+    const { take, skipped } = filesThatFit(pending.length, list, MAX_FILES);
+    if (skipped) setError(`You can attach up to ${MAX_FILES} files per message; ${skipped} left out.`);
+    for (const f of take) {
       try { const p = await readAttachment(f); setPending(cur => cur.length < MAX_FILES ? [...cur, p] : cur); } catch (e) { setError(errText(e)); }
     }
   }
@@ -87,26 +102,35 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
     if (pics.length) { e.preventDefault(); addFiles(pics); }
   }
 
-  async function send(e: React.FormEvent) {
-    e.preventDefault();
+  async function send(e?: React.FormEvent) {
+    e?.preventDefault();
     const typed = text.trim();
     if ((!typed && !pending.length) || busy) return;
     setError(''); setBusy(true);
+    const from = here();
+    const onScreen = () => showsSend(from, here());
+    setWaiting(from);
     let content: string;
-    try { content = await expand(typed); } catch (err) { setError(errText(err)); setBusy(false); return; }
+    try { content = await expand(typed); } catch (err) { setError(errText(err)); setBusy(false); setWaiting(null); return; }
     const sending = pending;
     setText(''); setPending([]);
-    setMsgs(m => [...m, { id: -Date.now(), role: 'user', content: typed === content ? content : typed + '  (plug-in)', provider: null, created: '', attachments: sending.map((p, i) => ({ id: -1 - i, name: p.name, mime: p.mime })) }]);
+    setMsgs(m => [...m, { id: -Date.now(), role: 'user', content: typed, provider: null, created: '', attachments: sending.map((p, i) => ({ id: -1 - i, name: p.name, mime: p.mime })) }]);
     try {
-      const r = await api.send(current, content, provider, current === null && !basic ? agentId : null, useKb, false, '', sending.map(({ name, mime, data }) => ({ name, mime, data })));
-      setCurrent(r.conversation_id);
-      if (autoSpeak) speak(r.message.content);
-      setMsgs(await api.messages(r.conversation_id));
+      const r = await api.send(current, content, provider, current === null && !basic ? agentId : null, useKb, false, '', sending.map(({ name, mime, data }) => ({ name, mime, data })), typed === content ? undefined : typed);
+      if (onScreen()) {
+        onScreenId.current = r.conversation_id; setCurrent(r.conversation_id);
+        if (autoSpeak) speak(r.message.content);
+        const loaded = await api.messages(r.conversation_id);
+        if (onScreen()) setMsgs(loaded);
+      }
     } catch (err) {
-      setError(errText(err));
-      setPending(sending); setText(typed);   // put the message back so it can be sent again
-      if (current !== null) setMsgs(await api.messages(current).catch(() => msgs)); else setMsgs([]);
-    } finally { setBusy(false); refresh(); onChanged(); }
+      setError((onScreen() ? '' : 'A message in another chat was not sent. ') + errText(err));
+      setPending(cur => [...sending, ...cur].slice(0, 6)); setText(cur => restoreDraft(typed, cur));   // put the message back so it can be sent again
+      if (onScreen()) {
+        const loaded = from.conv !== null ? await api.messages(from.conv).catch(() => msgs) : [];
+        if (onScreen()) setMsgs(loaded);
+      }
+    } finally { setBusy(false); setWaiting(null); refresh(); onChanged(); }
   }
 
   async function remove(id: number) {
@@ -122,7 +146,8 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
     <div className="chat-list">
       <button className="button-secondary" onClick={() => { open(null); }}><Plus size={15} /> New chat</button>
       {convs.map(c => <div key={c.id} className={'chat-item ' + (c.id === current ? 'selected' : '')} onClick={() => open(c.id)}>
-        <span>{!basic && c.agent_id ? (agents.find(a => a.id === c.agent_id)?.name ?? '') + ' · ' : ''}{c.title}</span><button className="icon-btn small" aria-label="Delete conversation" onClick={e => { e.stopPropagation(); remove(c.id); }}><Trash2 size={14} /></button>
+        <span>{!basic && c.agent_id ? (agents.find(a => a.id === c.agent_id)?.name ?? '') + ' · ' : ''}{c.title}</span><button className={'icon-btn small' + (confirming === c.id ? ' danger' : '')} aria-label={confirming === c.id ? 'Confirm delete' : 'Delete conversation'} title={confirming === c.id ? 'Click again to delete' : 'Delete'}
+          onClick={e => { e.stopPropagation(); if (confirming !== c.id) { setConfirming(c.id); return; } setConfirming(null); remove(c.id); }}>{confirming === c.id ? 'Delete?' : <Trash2 size={14} />}</button>
       </div>)}
       {!convs.length && <small className="muted">No conversations yet.</small>}
     </div>
@@ -144,15 +169,15 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
         {!msgs.length && <div className="chat-empty"><h2>What are we working on?</h2><p>{basic ? 'Ask anything. Attach text files with the paperclip, or drop them here.' : 'Messages go to your configured AI providers. “Auto” tries them in your fallback order. Attach pictures and text files with the paperclip, paste, or drop them here.'}</p></div>}
         {msgs.map(m => <div key={m.id} className={'bubble ' + m.role}>
           <div className="bubble-meta">{m.role === 'user' ? 'You' : speaker}{m.provider && <span> · {providerName(m.provider)}</span>}</div>
-          {(m.content || !m.attachments?.length) && <div className="bubble-body">{m.content}</div>}
+          {(m.content || !m.attachments?.length) && (m.role === 'assistant' ? <div className="bubble-body md"><ReplyText text={m.content} /></div> : <div className="bubble-body">{m.content}</div>)}
           {!!m.attachments?.length && <div className="att-row">{m.attachments.map(a => a.mime.startsWith('image/') && a.id > 0 ? <Picture key={a.id} a={a} /> : <span key={a.id} className="att-chip"><FileText size={12} /> {a.name}</span>)}</div>}
           {m.role === 'assistant' && canSpeak() && <button className="speak-btn" aria-label="Read aloud" onClick={() => speak(m.content)}><Volume2 size={13} /></button>}
         </div>)}
-        {busy && <div className="bubble assistant"><div className="bubble-meta">{speaker}</div><div className="bubble-body muted">Thinking…</div></div>}
+        {busy && waiting && showsSend(waiting, here()) && <div className="bubble assistant"><div className="bubble-meta">{speaker}</div><div className="bubble-body muted">Thinking…</div></div>}
         <div ref={endRef} />
       </div>
       {error && <div className="error-note">{error}</div>}
-      {text.startsWith('/') && !text.includes(' ') && <div className="slash-hint">
+      {text.startsWith('/') && !/\s/.test(text) && <div className="slash-hint">
         {plugins.filter(p => p.enabled && p.command.startsWith(text.slice(1).toLowerCase())).map(p => <button key={p.id} type="button" onClick={() => setText('/' + p.command + ' ')} title={p.description}>/{p.command}</button>)}
       </div>}
       {!!pending.length && <div className="att-pending">{pending.map((p, i) => <span key={i} className="att-chip">{p.preview ? <img src={p.preview} alt="" /> : <FileText size={14} />}<em>{p.name}</em><button type="button" aria-label={`Remove ${p.name}`} onClick={() => setPending(cur => cur.filter((_, j) => j !== i))}><X size={12} /></button></span>)}</div>}
@@ -163,7 +188,8 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
         </select>}
         <input ref={fileInput} type="file" multiple hidden onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = ''; }} />
         <button type="button" className="mic" aria-label="Attach files" title={basic ? 'Attach text files' : 'Attach pictures or text files'} disabled={busy} onClick={() => fileInput.current?.click()}><Paperclip size={16} /></button>
-        <input value={text} onChange={e => setText(e.target.value)} onPaste={onPaste} placeholder={recording ? 'Listening… click the mic to stop' : transcribing ? 'Transcribing…' : 'Ask anything, or type / for plug-ins…'} autoFocus />
+        <textarea rows={Math.min(6, text.split('\n').length)} value={text} onChange={e => setText(e.target.value)} onPaste={onPaste} aria-label="Message" title="Enter sends. Shift+Enter starts a new line."
+          onKeyDown={e => { if (isSendKey({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing })) { e.preventDefault(); send(); } }} placeholder={recording ? 'Listening… click the mic to stop' : transcribing ? 'Transcribing…' : 'Ask anything, or type / for plug-ins…'} autoFocus />
         <button type="button" className={'mic' + (recording ? ' rec' : '')} aria-label={recording ? 'Stop dictation' : 'Start dictation'} title="Dictate (uses the speech service in Settings → Voice)" disabled={busy || transcribing} onClick={toggleMic}>{recording ? <Square size={14} /> : <Mic size={16} />}</button>
         <button aria-label="Send" disabled={busy}><Send size={16} /></button>
       </form>

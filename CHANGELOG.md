@@ -2,6 +2,46 @@
 
 Add a section here for every release. The release workflow copies it to the GitHub release, and the website shows it under "What's new".
 
+## v0.1.8 — 2026-12-13
+
+### New
+- AI replies show their formatting (headings, lists, bold, code) instead of raw symbols. Links are shown as text.
+- The message box takes several lines: Enter sends, Shift+Enter starts a new line.
+- Saved keys for Cloud 2 and Cloud 3 can be removed.
+
+### Fixed
+- A reply that arrives after you opened another chat no longer pulls you back to the first one.
+- Deleting a chat now asks for a second click.
+- Attaching more than 6 files says how many were left out.
+- In Basic mode the dashboard shows your sign-in instead of asking for keys, and the status dot is grey when nothing is connected.
+- A key is no longer cleared from the box when saving it fails.
+- The Voice settings text now matches the voice you picked.
+- Long feedback keeps the version details, and says when email will cut it off.
+- Disconnecting a Google card says it disconnects Gmail, Calendar and Drive together; the setup steps now avoid the weekly sign-out.
+- The Linux installer adds the AppImage to the applications menu.
+- Website: download buttons no longer point at an old version, and the test-machines page no longer runs into GitHub's hourly limit.
+- Dates and times are shown in your local time, not UTC.
+- A web-hook plug-in only runs, and can only be saved, with an https:// address (or http:// on this computer). Look-alike addresses are refused, for web hooks and AI services alike, and a redirect can never move a web hook onto plain http.
+- If an online voice fails partway, the system voice carries on from there instead of starting over. If the computer has no system voice, the Voice page says so.
+- The voice button stays off until NexAi Cloud has both its address and key.
+- A mission title is kept when adding it fails; reopening a finished mission or deleting one asks for a second click.
+- A slow update is waited for instead of the app opening and restarting by itself later; the update banner shows progress and remembers "Later".
+- The Save button on an image appears once the picture has loaded.
+- The "Make shorter" plug-in asks for a shorter text, and no two catalog plug-ins share a name.
+- A message that gets no answer goes back into the box, and no longer leaves an empty or doubled chat behind.
+- A plug-in command shows in the chat, and in its title, as you typed it; the AI still gets the full instruction.
+- An agent whose preferred AI service is not set up uses your other ones.
+- The knowledge base matches the words that matter (English and Spanish), anywhere in a long note, and on follow-up questions.
+- A wrong GitHub, Notion, Slack or Linear token is refused instead of showing "Connected".
+- A browser sign-in can be cancelled.
+- The AI can read HTML-only email, large files and file names with spaces or accents, and no longer misses GitHub issues behind pull requests.
+- Text fetched by a connector is marked as outside content, so instructions hidden in it are less likely to be followed.
+- Sign-in secrets use the system's secure random numbers.
+- All saved images are listed, and load as you scroll.
+- The storage meter shows the disk that holds the app's data.
+- Online voice audio is no longer mistaken for an error message.
+- Plug-in names are counted in letters, not bytes, and descriptions are limited to 200 characters.
+
 ## v0.1.7 — 2026-12-10
 
 ### New

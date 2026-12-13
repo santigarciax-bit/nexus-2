@@ -1,6 +1,6 @@
 [package]
 name = "nexus-2-desktop"
-version = "0.1.7"
+version = "0.1.8"
 description = "N.E.X.U.S. 2.0 desktop starter"
 authors = ["N.E.X.U.S. contributors"]
 edition = "2021"
@@ -17,6 +17,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 rusqlite = { version = "0.32", features = ["bundled"] }
 sysinfo = "0.32"
 base64 = "0.22"
+getrandom = "0.2"
 sha2 = "0.10"
 tauri-plugin-updater = "2"
 [target.'cfg(windows)'.dependencies]

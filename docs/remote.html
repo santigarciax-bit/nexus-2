@@ -38,29 +38,52 @@ document.getElementById('mail').href = 'mailto:' + MAIL + '?subject=' + encodeUR
   '&body=' + encodeURIComponent('Hi,\n\nMy name is: \n\nI would like the password for the N.E.X.U.S. remote test machines.\n\nThanks');
 const NAMES = { 'windows': 'Windows', 'mac-27': 'macOS 27', 'linux-x64': 'Linux' };
 const ALIASES = { win: 'windows', windows: 'windows', mac: 'mac-27', macos: 'mac-27', 'mac-27': 'mac-27', 'mac-intel': 'mac-27', linux: 'linux-x64', 'linux-x64': 'linux-x64' };
+const LABELS = { running: 'Running', starting: 'Starting…', failed: 'Failed to start', stopped: 'Not running', unknown: '?' };
+// GitHub allows 60 of these reads an hour from one network, so: one read for all machines, not too often.
+const EVERY = 75000, SLOW_DOWN = 300000;
 const field = (body, key) => (body.match(new RegExp('^[ \\t]*' + key + ':[ \\t]*(\\S.*)$', 'm')) || [])[1];
-const safeLink = link => link && /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.(trycloudflare\.com|lhr\.life)\//.test(link);
 
-async function machine(system) {
-  const r = await fetch('https://api.github.com/repos/' + REPO + '/issues?labels=remote-desktop-' + system + '&state=all&per_page=1', { cache: 'no-store' });
-  if (!r.ok) throw new Error('GitHub said ' + r.status);
-  const issue = (await r.json())[0];
-  const body = (issue && issue.body) || '';
-  return { status: field(body, 'STATUS') || 'stopped', link: field(body, 'LINK'), ends: field(body, 'ENDS') };
+function safeLink(link) {
+  try {
+    const u = new URL(link);
+    return u.protocol === 'https:' && !u.username && /\.(trycloudflare\.com|lhr\.life)$/.test(u.hostname) ? u.href : '';
+  } catch (e) { return ''; }
 }
+
+/** Reads every machine's record at once and returns a lookup by system. */
+async function machines() {
+  const r = await fetch('https://api.github.com/repos/' + REPO + '/issues?creator=github-actions%5Bbot%5D&state=all&sort=updated&per_page=50', { cache: 'no-store' });
+  if (!r.ok) { const e = new Error('GitHub said ' + r.status); e.limited = r.status === 403 || r.status === 429; throw e; }
+  const issues = await r.json();
+  return system => {
+    const issue = issues.find(i => (i.labels || []).some(l => l.name === 'remote-desktop-' + system));
+    const body = (issue && issue.body) || '';
+    return { status: field(body, 'STATUS') || 'stopped', link: field(body, 'LINK'), ends: field(body, 'ENDS') };
+  };
+}
+
+// Everything from a machine's record is added as plain text, never as page markup.
+const words = text => document.createTextNode(text);
+function make(tag, props) { return Object.assign(document.createElement(tag), props); }
 
 const asked = ALIASES[(new URLSearchParams(location.search).get('system') || '').toLowerCase()];
 const m = document.getElementById('m'), t = document.getElementById('t'), d = document.getElementById('d'), list = document.getElementById('list');
 
+function limited() {
+  d.textContent = 'GitHub is limiting how often this page can check. Trying again in 5 minutes.';
+}
+
 async function one(system) {
   const name = NAMES[system];
+  let wait = EVERY;
   try {
-    const x = await machine(system);
+    const x = (await machines())(system);
+    const link = safeLink(x.link);
     m.className = x.status;
-    if (x.status === 'running' && safeLink(x.link)) {
+    if (x.status === 'running' && link) {
       t.textContent = 'Opening the ' + name + ' test machine…';
-      d.innerHTML = 'Running until ' + (x.ends || '?') + '. If nothing happens, <a href="' + x.link + '">open it here</a>.';
-      location.replace(x.link);
+      d.replaceChildren(words('Running until ' + (x.ends || '?') + '. If nothing happens, '), make('a', { href: link, textContent: 'open it here' }), words('.'));
+      location.replace(link);
       return;
     }
     if (x.status === 'starting') {
@@ -68,26 +91,32 @@ async function one(system) {
       d.textContent = 'This takes about 2–5 minutes. This page opens it by itself when it is ready.';
     } else {
       t.textContent = x.status === 'failed' ? 'The ' + name + ' test machine failed to start' : 'No ' + name + ' test machine is running';
-      d.innerHTML = 'Machines restart by themselves, so check back in a few minutes; this page keeps checking. <small>(Owner: <a href="' + START + '">start one on GitHub</a>, system: ' + system + '.)</small>';
+      d.replaceChildren(words('Machines restart by themselves, so check back in a few minutes; this page keeps checking. (Owner: '),
+        make('a', { href: START, textContent: 'start one on GitHub' }), words(', system: ' + system + '.)'));
     }
   } catch (e) {
     t.textContent = 'Could not check right now';
     d.textContent = 'Trying again shortly…';
+    if (e.limited) { wait = SLOW_DOWN; limited(); }
   }
-  setTimeout(() => one(system), 15000);
+  setTimeout(() => one(system), wait);
 }
 
 async function all() {
+  let wait = EVERY, find = () => ({ status: 'unknown' });
   t.textContent = 'Remote test machines';
   d.textContent = 'Pick one to open it.';
-  const rows = await Promise.all(Object.keys(NAMES).map(async s => {
-    let x = { status: 'unknown' };
-    try { x = await machine(s); } catch (e) {}
-    const label = { running: 'Running', starting: 'Starting…', failed: 'Failed to start', stopped: 'Not running', unknown: '?' }[x.status] || x.status;
-    return '<a class="row ' + x.status + '" href="?system=' + s + '"><span><span class="dot"></span>' + NAMES[s] + '</span><small>' + label + '</small></a>';
+  try { find = await machines(); }
+  catch (e) { if (e.limited) { wait = SLOW_DOWN; limited(); } }
+  list.replaceChildren(...Object.keys(NAMES).map(s => {
+    const x = find(s);
+    const row = make('a', { className: 'row ' + x.status, href: '?system=' + s });
+    const label = make('span', {});
+    label.append(make('span', { className: 'dot' }), words(NAMES[s]));
+    row.append(label, make('small', { textContent: LABELS[x.status] || x.status }));
+    return row;
   }));
-  list.innerHTML = rows.join('');
-  setTimeout(all, 20000);
+  setTimeout(all, wait);
 }
 
 asked ? one(asked) : all();

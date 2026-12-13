@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { api, errText, type Note } from './api';
+import { localDay } from './when';
 
 const MAX_BYTES = 200_000;
 
@@ -52,7 +53,7 @@ export default function Knowledge({ onChanged }: { onChanged: () => void }) {
     <section className="panel list-panel">
       {shown.map(n => <div className="note-row" key={n.id}>
         <div className="note-text"><b>{n.title}</b><small>{n.content.slice(0, 160) || 'Empty note'}</small></div>
-        <time>{n.created.slice(0, 10)}</time>
+        <time>{localDay(n.created)}</time>
         <button className="icon-btn" aria-label="Edit note" onClick={() => setForm({ id: n.id, title: n.title, content: n.content })}><Pencil size={15} /></button>
         <button className="icon-btn" aria-label="Delete note" onClick={() => window.confirm(`Delete “${n.title}”?`) && api.deleteNote(n.id).then(done).catch(e => setError(errText(e)))}><Trash2 size={15} /></button>
       </div>)}
