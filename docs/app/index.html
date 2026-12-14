@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b0b12">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Nexus">
+  <meta name="description" content="Nexus Pocket — your AI command center on iPhone.">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="../icon.png">
+  <link rel="icon" href="../icon.png">
+  <link rel="stylesheet" href="./app.css">
+  <title>N.E.X.U.S. Pocket</title>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <button class="icon-button mobile-only" id="history-toggle" aria-label="Show conversations">☰</button>
+      <a class="brand" href="./"><span class="brand-mark">N</span><span><b>N.E.X.U.S.</b><small>POCKET</small></span></a>
+      <div class="top-actions"><span class="connection"><i></i> Browser edition</span><button class="icon-button" id="settings-open" aria-label="Settings">⚙</button></div>
+    </header>
+    <main class="layout">
+      <aside class="history" id="history-panel">
+        <div class="history-head"><span>YOUR CHATS</span><button id="new-chat" class="new-chat" aria-label="New conversation">＋</button></div>
+        <div id="thread-list" class="thread-list"></div>
+        <div class="sidebar-note">Chats stay in this browser.</div>
+      </aside>
+      <section class="chat">
+        <div class="chat-heading"><div><span class="eyebrow">NEXUS INTELLIGENCE</span><h1 id="chat-title">A little clarity goes a long way.</h1><p id="chat-subtitle">What would you like to think through?</p></div></div>
+        <div id="messages" class="messages" aria-live="polite"></div>
+        <div id="notice" class="notice" role="status"></div>
+        <form id="composer" class="composer">
+          <textarea id="prompt" rows="1" aria-label="Message Nexus" placeholder="Message Nexus…" maxlength="12000"></textarea>
+          <div class="composer-bottom"><span>Enter to send · Shift + Enter for a new line</span><button id="send" type="submit" aria-label="Send message">↑</button></div>
+        </form>
+        <p class="footnote">AI can make mistakes. Check important information.</p>
+      </section>
+    </main>
+  </div>
+  <dialog id="settings">
+    <form method="dialog" class="settings-card" id="settings-form">
+      <button class="dialog-close" value="cancel" aria-label="Close">×</button>
+      <span class="eyebrow">YOUR SETUP</span><h2>Connect your model</h2>
+      <p>Nexus Pocket uses OpenRouter from your browser. Add an API key and choose a model. You can use <code>openrouter/free</code> for free models, which may have rate limits.</p>
+      <label for="api-key">OpenRouter API key</label>
+      <input id="api-key" type="password" autocomplete="off" placeholder="sk-or-…" spellcheck="false">
+      <label for="model">Model ID</label>
+      <input id="model" type="text" value="openrouter/free" autocomplete="off" spellcheck="false">
+      <p class="privacy-note">Your key is saved only in this browser's local storage and is sent to OpenRouter with each request. It is not protected by iPhone's secure vault. Don't use a key you can't safely store here.</p>
+      <div class="settings-actions"><button type="button" class="text-button" id="forget-key">Remove saved key</button><button class="primary" id="save-settings" value="save">Save</button></div>
+      <p id="settings-status" class="settings-status" aria-live="polite"></p>
+    </form>
+  </dialog>
+  <script src="./app.js" defer></script>
+</body>
+</html>

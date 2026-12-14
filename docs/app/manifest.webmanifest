@@ -1,0 +1,14 @@
+{
+  "name": "N.E.X.U.S. Pocket",
+  "short_name": "Nexus",
+  "description": "Your AI command center in your pocket.",
+  "start_url": "/nexus-2/app/",
+  "scope": "/nexus-2/app/",
+  "display": "standalone",
+  "background_color": "#0b0b12",
+  "theme_color": "#0b0b12",
+  "orientation": "portrait",
+  "icons": [
+    { "src": "../icon.png", "sizes": "any", "type": "image/png", "purpose": "any" }
+  ]
+}
