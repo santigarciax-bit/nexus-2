@@ -3,16 +3,28 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, path::{Path, PathBuf}, sync::Mutex, time::Duration};
-use sysinfo::{Disks, System};
+#[cfg(desktop)]
+use sysinfo::Disks;
+use sysinfo::System;
 use tauri::{Manager, State};
 
+#[cfg(desktop)]
+mod basic;
+#[cfg(mobile)]
+#[path = "basic_mobile.rs"]
 mod basic;
 mod feedback;
 mod connectors;
+mod secrets;
+#[cfg(desktop)]
+mod updates;
+#[cfg(mobile)]
+#[path = "updates_mobile.rs"]
 mod updates;
 #[cfg(test)]
 mod tests;
 
+#[cfg(not(target_os = "android"))]
 const SERVICE: &str = "nexus-2-desktop";
 const PROVIDERS: [&str; 4] = ["nexai", "openrouter", "custom1", "custom2"];
 const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1";
@@ -65,9 +77,7 @@ fn seed_defaults(db: &Connection) {
         for (name, v) in m {
             let key = v.as_str().unwrap_or("").trim().to_string();
             if (PROVIDERS.contains(&name.as_str()) || name == "image") && !key.is_empty() && get_key(&name).is_none() {
-                if let Ok(e) = keyring::Entry::new(SERVICE, &name) {
-                    let _ = e.set_password(&key);
-                }
+                let _ = secrets::set(&name, &key);
             }
         }
     }
@@ -106,11 +116,7 @@ fn valid_provider(p: &str) -> CmdResult<()> {
 }
 
 fn get_key(provider: &str) -> Option<String> {
-    keyring::Entry::new(SERVICE, provider)
-        .ok()?
-        .get_password()
-        .ok()
-        .filter(|k| !k.trim().is_empty())
+    secrets::get(provider).filter(|k| !k.trim().is_empty())
 }
 
 /// Custom endpoints count as connected once a URL is set and a key is saved. Servers on this
@@ -164,22 +170,13 @@ fn set_key(provider: String, key: String) -> CmdResult<()> {
     if key.is_empty() {
         return Err("Key is empty".into());
     }
-    keyring::Entry::new(SERVICE, &provider)
-        .map_err(err)?
-        .set_password(key)
-        .map_err(err)
+    secrets::set(&provider, key)
 }
 
 #[tauri::command]
 fn delete_key(provider: String) -> CmdResult<()> {
     valid_key_name(&provider)?;
-    match keyring::Entry::new(SERVICE, &provider)
-        .map_err(err)?
-        .delete_credential()
-    {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(err(e)),
-    }
+    secrets::delete(&provider)
 }
 
 // ---------- settings ----------
@@ -218,12 +215,21 @@ fn get_settings(state: State<AppState>) -> HashMap<String, String> {
 }
 
 /// "basic" (through the Nexus website) or "advanced" (own API keys). Until the user picks one,
-/// people who already have a provider set up stay in advanced.
+/// people who already have a provider set up stay in advanced. Phones are always "advanced".
 fn current_mode(db: &Connection) -> String {
-    match read_setting(db, "mode").as_str() {
-        m @ ("basic" | "advanced") => m.to_string(),
-        _ if PROVIDERS.iter().any(|p| get_key(p).is_some()) => "advanced".into(),
-        _ => "basic".into(),
+    let stored = read_setting(db, "mode");
+    let undecided = !matches!(stored.as_str(), "basic" | "advanced");
+    let has_key = undecided && PROVIDERS.iter().any(|p| get_key(p).is_some());
+    mode_for(&stored, has_key, cfg!(mobile)).into()
+}
+
+fn mode_for(stored: &str, has_key: bool, mobile: bool) -> &'static str {
+    match stored {
+        _ if mobile => "advanced",
+        "basic" => "basic",
+        "advanced" => "advanced",
+        _ if has_key => "advanced",
+        _ => "basic",
     }
 }
 
@@ -655,7 +661,7 @@ async fn cloud_connect(state: State<'_, AppState>) -> CmdResult<()> {
         return Err(format!("HTTP {}: {}", status.as_u16(), short(m)));
     }
     let token = body["token"].as_str().ok_or("The service did not return a token — is this the NexAi Cloud URL?")?;
-    keyring::Entry::new(SERVICE, "nexai").map_err(err)?.set_password(token).map_err(err)
+    secrets::set("nexai", token)
 }
 
 #[derive(Serialize)]
@@ -1708,8 +1714,7 @@ fn get_stats(state: State<AppState>) -> Stats {
         };
         (sys.global_cpu_usage(), mem)
     };
-    let disks: Vec<(PathBuf, u64, u64)> = Disks::new_with_refreshed_list().iter().map(|d| (d.mount_point().to_path_buf(), d.total_space(), d.available_space())).collect();
-    let storage = storage_used(&state.data_dir, &disks);
+    let storage = storage_percent(&state.data_dir);
 
     let db = state.db.lock().unwrap();
     let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap_or(0);
@@ -1725,13 +1730,40 @@ fn get_stats(state: State<AppState>) -> Stats {
     }
 }
 
+#[cfg(desktop)]
+fn storage_percent(data_dir: &Path) -> f32 {
+    let disks: Vec<(PathBuf, u64, u64)> = Disks::new_with_refreshed_list().iter().map(|d| (d.mount_point().to_path_buf(), d.total_space(), d.available_space())).collect();
+    storage_used(data_dir, &disks)
+}
+
+/// Phones ask the filesystem that holds the app's data: inside the iOS sandbox the list of
+/// mounted disks that computers use has no usable entry, so the meter read 0%.
+#[cfg(mobile)]
+fn storage_percent(data_dir: &Path) -> f32 {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(data_dir.as_os_str().as_bytes()) else { return 0.0 };
+    // SAFETY: an all-zero statvfs is valid, `path` is NUL-terminated, and the call only writes `stats`.
+    let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(path.as_ptr(), &mut stats) } != 0 {
+        return 0.0;
+    }
+    let block = stats.f_frsize as u64;
+    used_percent(stats.f_blocks as u64 * block, stats.f_bavail as u64 * block)
+}
+
+/// How much of a disk is used, in percent; 0 when its size is unknown.
+fn used_percent(total: u64, free: u64) -> f32 {
+    if total == 0 { 0.0 } else { total.saturating_sub(free) as f32 / total as f32 * 100.0 }
+}
+
 /// How full the disk holding the app's data is: the one mounted closest above that folder.
+#[cfg(desktop)]
 fn storage_used(data_dir: &Path, disks: &[(PathBuf, u64, u64)]) -> f32 {
     disks
         .iter()
         .filter(|(mount, total, _)| *total > 0 && data_dir.starts_with(mount))
         .max_by_key(|(mount, _, _)| mount.components().count())
-        .map_or(0.0, |(_, total, free)| total.saturating_sub(*free) as f32 / *total as f32 * 100.0)
+        .map_or(0.0, |(_, total, free)| used_percent(*total, *free))
 }
 
 /// Creates the tables, brings older databases up to date and adds the starter plug-ins and agents.
@@ -1816,12 +1848,21 @@ fn init_db(db: &Connection) -> rusqlite::Result<()> {
 
 // ---------- app setup ----------
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_updater::Builder::new().build())
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_opener::init());
+    builder
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
+            #[cfg(target_os = "android")]
+            secrets::init(&dir);
+            #[cfg(mobile)]
+            let _ = connectors::APP.set(app.handle().clone());
             let db = Connection::open(dir.join("nexus.db"))?;
             init_db(&db)?;
             let mut sys = System::new();
@@ -1897,7 +1938,9 @@ pub fn run() {
             get_stats
         ])
         .run({
+            #[allow(unused_mut)]
             let mut context = tauri::generate_context!();
+            #[cfg(desktop)]
             updates::choose_install_mode(context.config_mut());
             context
         })

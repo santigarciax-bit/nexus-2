@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, Trash2, Wand2 } from 'lucide-react';
 import { api, errText, type ImageMeta } from './api';
+import { MOBILE, dataUrlFile } from './device';
 
 function Thumb({ meta, onDelete }: { meta: ImageMeta; onDelete: () => void }) {
   const [src, setSrc] = useState('');
@@ -17,7 +18,9 @@ function Thumb({ meta, onDelete }: { meta: ImageMeta; onDelete: () => void }) {
     {src ? <img src={src} alt={meta.prompt} /> : <div className="image-ph" />}
     <figcaption>{meta.prompt}</figcaption>
     <div className="card-actions">
-      {src && <a className="button-secondary" href={src} download={`nexus-${meta.id}.png`}><Download size={14} /> Save</a>}
+      {src && !MOBILE && <a className="button-secondary" href={src} download={`nexus-${meta.id}.png`}><Download size={14} /> Save</a>}
+      {/* Phones cannot download from inside an app; iOS offers "Save Image" in its share sheet. */}
+      {src && MOBILE && typeof navigator.share === 'function' && <button className="button-secondary" onClick={() => navigator.share({ files: [dataUrlFile(src, `nexus-${meta.id}.png`)] }).catch(() => {})}><Download size={14} /> Save</button>}
       <button className="icon-btn" aria-label="Delete image" onClick={onDelete}><Trash2 size={15} /></button>
     </div>
   </figure>;

@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { OS, vaultName } from './device';
 
 export type ProviderId = 'nexai' | 'openrouter' | 'custom1' | 'custom2' | 'image';
 export const PROVIDERS: { id: ProviderId; name: string }[] = [
@@ -7,9 +8,8 @@ export const PROVIDERS: { id: ProviderId; name: string }[] = [
   { id: 'custom1', name: 'Cloud 2' },
   { id: 'custom2', name: 'Cloud 3' },
 ];
-// Where this system keeps the saved keys (shown to the person; the app uses the system's secure vault).
-const UA = typeof navigator === 'undefined' ? '' : navigator.userAgent;
-export const VAULT = /Windows/.test(UA) ? 'Windows Credential Manager' : /Mac/.test(UA) ? 'the macOS Keychain' : "your system's keyring";
+// Where this device keeps the saved keys, as shown to the person.
+export const VAULT = vaultName(OS);
 export const providerName = (id?: string | null) => id === 'basic' ? 'Basic' : PROVIDERS.find(p => p.id === id)?.name ?? id ?? '';
 
 export type AttachmentMeta = { id: number; name: string; mime: string };

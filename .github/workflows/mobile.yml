@@ -1,0 +1,178 @@
+name: Phone and tablet builds
+# Builds N.E.X.U.S. for Android (.apk) and iPhone/iPad (.app), starts each on a virtual phone and
+# tablet, and photographs the screen. Run it from the Actions tab, or push to the "mobile" branch.
+# The apps and screenshots come back as downloads at the bottom of the run page.
+# It never creates or changes a release.
+on:
+  workflow_dispatch:
+  push:
+    branches: [mobile]
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android (.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Create the Android project
+        run: |
+          echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          npx tauri android init --ci
+          npx tauri icon src-tauri/app-icon.png
+          node scripts/patch-android.mjs src-tauri/gen/android
+      - name: Build
+        run: npx tauri android build --apk --ci --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Sign
+        # Android refuses to install an unsigned app. Add the repository secrets below to sign every
+        # build with one key of your own, so that a newer build installs over an older one.
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk' | head -1)
+          keystore="$RUNNER_TEMP/signing.keystore"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$keystore"
+          else
+            export ANDROID_KEY_ALIAS=test ANDROID_KEYSTORE_PASSWORD=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore "$keystore" -storepass:env ANDROID_KEYSTORE_PASSWORD \
+              -keypass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=NEXUS test build"
+            echo "::warning::Signed with a one-off test key, so a later build cannot install over this one."
+          fi
+          mkdir out
+          "$tools/zipalign" -p -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --out out/NEXUS-android.apk "$RUNNER_TEMP/aligned.apk"
+          rm -f "$keystore" out/*.idsig
+          "$tools/apksigner" verify --print-certs out/NEXUS-android.apk | head -2
+          "$tools/aapt2" dump badging out/NEXUS-android.apk | grep -E "^package|sdkVersion|uses-permission|native-code"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nexus-android-apk
+          path: out/NEXUS-android.apk
+      - name: Start it on a virtual phone and tablet
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          manager="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-35;google_apis;x86_64"
+          # "yes" is cut off when the installer finishes, which pipefail would count as a failure.
+          set +o pipefail
+          yes | "$manager/sdkmanager" "$image" emulator platform-tools > /dev/null
+          set -o pipefail
+          # Say where virtual devices live: left to themselves the two tools pick different folders.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$manager/avdmanager" create avd -n test -k "$image" -d pixel_7
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -qx test || { echo "::error::The emulator cannot see the virtual device"; exit 1; }
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          timeout 600 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 5; done'
+          mkdir shots
+          "$adb" install out/NEXUS-android.apk
+          start_and_photograph() {
+            "$adb" shell am force-stop dev.nexus.desktop
+            "$adb" shell monkey -p dev.nexus.desktop -c android.intent.category.LAUNCHER 1 > /dev/null
+            sleep 40
+            "$adb" exec-out screencap -p > "shots/$1.png"
+            "$adb" logcat -d > "shots/$1.log"
+            "$adb" shell pidof dev.nexus.desktop || { echo "::error::The app is not running on the $1"; grep -E "AndroidRuntime|RustStdoutStderr|FATAL" "shots/$1.log" | tail -40; return 1; }
+          }
+          start_and_photograph phone
+          "$adb" shell wm size 1600x2560
+          "$adb" shell wm density 320
+          start_and_photograph tablet
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: screenshots-android
+          path: shots
+
+  ios:
+    name: iPhone and iPad (.app)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+        with:
+          toolchain: stable
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Create the Xcode project
+        run: |
+          npx tauri ios init --ci
+          npx tauri icon src-tauri/app-icon.png
+      - name: Build for the simulator
+        run: npx tauri ios build --ci --target aarch64-sim --no-sign --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Build for real iPhones and iPads (unsigned)
+        run: npx tauri ios build --ci --target aarch64 --no-sign --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Collect the apps
+        run: |
+          set -euo pipefail
+          mkdir out sim
+          built=src-tauri/gen/apple/build
+          cp -R "$(find "$built" -type d -name '*.app' -path '*-sim/*' | head -1)" sim/
+          ipa=$(find "$built" -type f -name '*.ipa' | head -1)
+          cp "$ipa" out/NEXUS-ios-unsigned.ipa
+          unzip -q "$ipa" -d device
+          ditto -c -k --keepParent "$(ls -d device/Payload/*.app)" out/NEXUS-ios-device-unsigned.app.zip
+          ditto -c -k --keepParent "$(ls -d sim/*.app)" out/NEXUS-ios-simulator.app.zip
+          plutil -p "$(ls -d device/Payload/*.app)/Info.plist" | grep -A3 -E "CFBundleIdentifier|UIDeviceFamily|MinimumOSVersion|UsageDescription"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nexus-ios-app
+          path: out
+      - name: Start it on a virtual iPhone and iPad
+        run: |
+          set -euo pipefail
+          mkdir shots
+          app=$(ls -d sim/*.app)
+          for kind in iPhone iPad; do
+            device=$(xcrun simctl list devices available | grep -E "^ +$kind" | head -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
+            xcrun simctl boot "$device"
+            xcrun simctl bootstatus "$device" -b
+            xcrun simctl install "$device" "$app"
+            xcrun simctl launch "$device" dev.nexus.desktop
+            sleep 45
+            xcrun simctl io "$device" screenshot "shots/$kind.png"
+            xcrun simctl spawn "$device" launchctl list | grep dev.nexus.desktop || { echo "::error::The app is not running on the $kind"; exit 1; }
+            xcrun simctl shutdown "$device"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: screenshots-ios
+          path: shots

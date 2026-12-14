@@ -121,7 +121,7 @@ export default function VoiceMode({ onChanged }: { onChanged: () => void }) {
         </div>
         <div className="form-row"><button className="button-secondary" onClick={() => preview(draft)}><Play size={13} /> Preview</button><button className="button-secondary" disabled={!draft.name.trim()} onClick={saveDraft}>Save personality</button><button className="button-secondary" onClick={() => setDraft(null)}>Cancel</button></div>
       </div>}
-      <small className="muted">A personality changes how the AI talks and, with Windows voices, how it sounds (voice type, speed, pitch). With an OpenRouter voice, only the speaking style changes.</small>
+      <small className="muted">A personality changes how the AI talks and, with system voices, how it sounds (voice type, speed, pitch). With an OpenRouter voice, only the speaking style changes.</small>
     </section>
     <div className="voice-opts">
       <label>Default voice <select value={chosen} onChange={e => { setVoice(e.target.value); localStorage.setItem('nexus-voice', e.target.value); }}>

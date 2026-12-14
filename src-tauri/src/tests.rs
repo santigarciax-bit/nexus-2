@@ -332,3 +332,36 @@ fn plug_in_names_are_measured_in_letters_and_descriptions_have_a_limit() {
     assert!(check_plugin(&(sixty.clone() + "é"), "ok", "", "prompt", "x").is_err());
     assert!(check_plugin("Name", "ok", &"d".repeat(201), "prompt", "x").is_err());
 }
+
+#[test]
+fn keys_kept_in_a_file_survive_a_restart_and_can_be_removed() {
+    let dir = std::env::temp_dir().join(format!("nexus-keys-{}", std::process::id()));
+    let file = dir.join("no_backup").join("keys.json");
+    let store = secrets::FileStore::new(file.clone());
+    assert_eq!(store.get("custom1"), None);
+    store.set("custom1", "one").unwrap();
+    store.set("openrouter", "two").unwrap();
+    store.set("custom1", "three").unwrap();
+    // A new store on the same file, as after the app is opened again.
+    let again = secrets::FileStore::new(file.clone());
+    assert_eq!(again.get("custom1"), Some("three".into()));
+    again.delete("custom1").unwrap();
+    again.delete("never-saved").unwrap();
+    assert_eq!(again.get("custom1"), None);
+    assert_eq!(again.get("openrouter"), Some("two".into()));
+    // A damaged file is reported, never silently replaced by one that lost the other keys.
+    std::fs::write(&file, "{not json").unwrap();
+    assert!(again.set("custom2", "four").is_err());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{not json");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn phones_always_use_your_own_keys() {
+    // Basic mode needs a second hidden window, which iOS and Android do not have.
+    assert_eq!(mode_for("basic", false, true), "advanced");
+    assert_eq!(mode_for("", false, true), "advanced");
+    assert_eq!(mode_for("basic", true, false), "basic");
+    assert_eq!(mode_for("", false, false), "basic");
+    assert_eq!(mode_for("", true, false), "advanced");
+}

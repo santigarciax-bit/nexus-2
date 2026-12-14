@@ -2,6 +2,11 @@
 
 Add a section here for every release. The release workflow copies it to the GitHub release, and the website shows it under "What's new".
 
+## Unreleased
+
+### New
+- Builds for Android (`.apk`) and iPhone/iPad (`.app`), with a layout for small screens. Phones use your own API keys; Basic mode stays on computers.
+
 ## v0.1.8 — 2026-12-13
 
 ### New

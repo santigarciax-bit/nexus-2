@@ -115,3 +115,56 @@
 .remote-ask{display:grid;gap:6px;padding:8px 4px 4px}.remote-ask input{min-width:0;padding:6px 8px;border:1px solid #2a3045;border-radius:7px;background:#0b0e17;color:#e7e9f1;font:inherit;font-size:12px}
 .remote-send{padding:6px 9px;border:0;border-radius:7px;background:#8e60f6;color:#fff;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}.remote-send:disabled{opacity:.45;cursor:default}
 .remote-note{font-size:11px;color:#34d399;padding:4px 8px}
+
+/* Phones and tablets (iOS, iPadOS, Android). Nothing here applies on computers. */
+.menu-btn,.menu-shade{display:none}
+html.mobile body{min-width:0;overscroll-behavior:none;-webkit-text-size-adjust:100%}
+html.mobile button{touch-action:manipulation}
+/* iOS zooms the page into any field with smaller text than this. */
+html.mobile input,html.mobile textarea,html.mobile select{font-size:16px!important}
+html.mobile .topbar{height:calc(64px + env(safe-area-inset-top));padding-top:env(safe-area-inset-top);gap:12px}
+html.mobile .sidebar{padding-top:calc(23px + env(safe-area-inset-top));padding-bottom:env(safe-area-inset-bottom);overflow-y:auto}
+html.mobile .content{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+html.mobile .chat-layout{height:calc(100dvh - 130px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+html.mobile .hero-footer{position:static;height:auto;flex-wrap:wrap;gap:10px 24px;margin-top:16px;padding:12px 0}
+
+@media (max-width:899px){
+html.mobile .main{margin-left:0;min-width:0}
+html.mobile .sidebar{width:250px;transform:translateX(-100%);visibility:hidden;transition:transform .2s ease,visibility 0s .2s;z-index:40}
+html.mobile .menu-open .sidebar{transform:none;visibility:visible;transition:transform .2s ease}
+html.mobile .menu-shade{display:block;position:fixed;inset:0;background:#000a;z-index:35}
+html.mobile .menu-btn{display:grid;place-items:center;flex:none}
+html.mobile .nav-item{padding:12px 10px;font-size:14px}
+html.mobile .topbar{padding-left:14px;padding-right:14px}
+html.mobile .crumb{margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+html.mobile .crumb span{display:none}
+html.mobile .content{padding-left:14px;padding-right:14px;padding-top:18px}
+html.mobile .page-head{flex-wrap:wrap;gap:10px}
+}
+
+@media (max-width:599px){
+html.mobile .system-pill{max-width:45vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+html.mobile .hero{min-height:0;padding:18px 16px 0}
+html.mobile .hero-copy{max-width:none}
+html.mobile .core-visual{display:none}
+html.mobile .suggestions{flex-wrap:wrap}
+html.mobile .stats-grid{grid-template-columns:repeat(2,1fr)}
+html.mobile .lower-grid,html.mobile .bottom-grid,html.mobile .mode-pick{grid-template-columns:1fr}
+html.mobile .card-grid,html.mobile .pl-grid{grid-template-columns:1fr}
+html.mobile .image-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+html.mobile .pl-search{width:100%}
+html.mobile .voice-opts{flex-direction:column;align-items:stretch}
+html.mobile .voice-opts select{display:block;width:100%;max-width:100%;margin:6px 0 0}
+html.mobile .form-row{flex-wrap:wrap}
+html.mobile .chat-layout{display:flex;flex-direction:column;gap:8px}
+/* The list of chats becomes a strip above the open one. */
+html.mobile .chat-list{flex:none;flex-direction:row;align-items:center;overflow-x:auto;border-right:0;border-bottom:1px solid #1a1e2a;padding:0 0 8px}
+html.mobile .chat-list>*{flex:none}
+html.mobile .chat-list{scrollbar-width:none}
+html.mobile .stat-card:last-child:nth-child(odd){grid-column:1/-1}
+html.mobile .chat-item{max-width:180px;background:#10131d}
+html.mobile .chat-main{flex:1}
+html.mobile .chat-head,html.mobile .chat-tools{flex-wrap:wrap}
+html.mobile .chat-input{flex-wrap:wrap}
+html.mobile .chat-input textarea{flex-basis:100%;order:-1}
+}

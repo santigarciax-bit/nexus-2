@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AudioLines, Blocks, Bot, BrainCircuit, ImageIcon, Cpu, Database, Gauge, LayoutDashboard, ListTodo, LockKeyhole, MessageSquare, MessageSquarePlus, Network, Send, Settings2, ShieldCheck, Sparkles, Zap } from 'lucide-react';
+import { AudioLines, Blocks, Bot, BrainCircuit, ImageIcon, Cpu, Database, Gauge, LayoutDashboard, ListTodo, LockKeyhole, MessageSquare, MessageSquarePlus, Network, Send, Settings2, ShieldCheck, Sparkles, Zap, Menu } from 'lucide-react';
 import { api, errText, inTauri, PROVIDERS, VAULT, type Conversation, type Mission, type Stats } from './api';
 import { localStamp } from './when';
 import { systemStatus } from './status';
@@ -14,6 +14,7 @@ import Settings from './Settings';
 import UpdateBanner from './UpdateBanner';
 import Feedback from './Feedback';
 import RemoteMenu from './RemoteMenu';
+import { MOBILE } from './device';
 
 const nav = [['Command center', LayoutDashboard], ['Conversations', MessageSquare], ['Missions', ListTodo], ['Agents', Bot], ['Knowledge base', Database], ['Voice', AudioLines], ['Images', ImageIcon], ['Plug-ins', Blocks], ['Settings', Settings2]] as const;
 type Page = typeof nav[number][0];
@@ -32,6 +33,9 @@ export default function App() {
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   useEffect(() => { if (basic && page === 'Command center') api.basicStatus().then(setSignedIn).catch(() => setSignedIn(false)); }, [basic, page]);
   const [feedback, setFeedback] = useState(false);
+  // Phones and narrow tablets show the sidebar as a slide-out menu.
+  const [menu, setMenu] = useState(false);
+  useEffect(() => setMenu(false), [page]);
   const [error, setError] = useState('');
 
   const refresh = useCallback(() => {
@@ -46,15 +50,15 @@ export default function App() {
   const status = systemStatus(basic ? 'basic' : 'advanced', signedIn, connected.length);
   const date = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date()).toUpperCase();
 
-  return <div className="app-shell"><aside className="sidebar">
+  return <div className={'app-shell' + (menu ? ' menu-open' : '')}>{menu && <div className="menu-shade" onClick={() => setMenu(false)} />}<aside className="sidebar">
     <div className="brand"><div className="brand-mark"><Network size={19} /></div><div><b>N.E.X.U.S.</b><span>INTELLIGENCE SYSTEM</span></div></div>
     <div className="nav-label">WORKSPACE</div>
-    <nav>{nav.filter(([name]) => !(basic && name === 'Agents')).map(([name, Icon]) => <button key={name} onClick={() => setPage(name)} className={'nav-item ' + (page === name ? 'selected' : '')}><Icon size={17} />{name}{name === 'Missions' && !!stats?.missions_open && <span className="nav-count">{stats.missions_open}</span>}</button>)}</nav>
-    <div className="side-bottom"><button className="nav-item feedback-btn" onClick={() => setFeedback(true)}><MessageSquarePlus size={17} />Feedback</button><RemoteMenu /><div className="secure-note"><ShieldCheck size={16} /><div><b>Private by design</b><small>Keys live in {VAULT}</small></div></div></div>
+    <nav>{nav.filter(([name]) => !(basic && name === 'Agents')).map(([name, Icon]) => <button key={name} onClick={() => { setPage(name); setMenu(false); }} className={'nav-item ' + (page === name ? 'selected' : '')}><Icon size={17} />{name}{name === 'Missions' && !!stats?.missions_open && <span className="nav-count">{stats.missions_open}</span>}</button>)}</nav>
+    <div className="side-bottom"><button className="nav-item feedback-btn" onClick={() => { setFeedback(true); setMenu(false); }}><MessageSquarePlus size={17} />Feedback</button>{!MOBILE && <RemoteMenu />}<div className="secure-note"><ShieldCheck size={16} /><div><b>Private by design</b><small>Keys live in {VAULT}</small></div></div></div>
   </aside><main className="main">
     <UpdateBanner />
     {feedback && <Feedback onClose={() => setFeedback(false)} />}
-    <header className="topbar"><div className="crumb"><span>Workspace</span><span className="slash">/</span><b>{page}</b></div>
+    <header className="topbar">{MOBILE && <button className="icon-btn menu-btn" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(open => !open)}><Menu size={18} /></button>}<div className="crumb"><span>Workspace</span><span className="slash">/</span><b>{page}</b></div>
       <div className="top-actions"><div className={'system-pill' + (status.ready ? '' : ' off')}><i />{status.pill}</div></div></header>
     <div className="content">
       {error && <div className="error-note">{error}</div>}
@@ -80,7 +84,7 @@ export default function App() {
         <div className="section-heading"><div><h3>Live overview</h3><p>Real data from your workspace and this device</p></div></div>
         <section className="stats-grid">{([
           basic ? ['Nexus account', signedIn ? 'On' : 'Off', signedIn ? 'signed in' : '', <Zap />] as const : ['Providers connected', stats?.providers_connected ?? 0, 'of ' + PROVIDERS.length, <Zap />] as const, ['Missions open', stats?.missions_open ?? 0, 'of ' + (stats?.missions_total ?? 0), <ListTodo />],
-          ['Conversations', stats?.conversations ?? 0, (stats?.messages ?? 0) + ' messages', <Database />], ['CPU load', pct(stats?.cpu ?? 0) + '%', '', <Gauge />]] as const)
+          ['Conversations', stats?.conversations ?? 0, (stats?.messages ?? 0) + ' messages', <Database />], ...(MOBILE ? [] : [['CPU load', pct(stats?.cpu ?? 0) + '%', '', <Gauge />] as const])] as const)
           .map(([label, value, sub, icon]) => <div className="stat-card" key={label}><div className="stat-top"><span>{label}</span>{icon}</div><div className="stat-value">{value}{sub && <small> {sub}</small>}</div></div>)}</section>
         <div className="lower-grid">
           <section className="panel"><div className="panel-heading"><div><h3>Recent conversations</h3><p>Pick up where you left off</p></div></div>
@@ -93,7 +97,7 @@ export default function App() {
             <button className="panel-link" onClick={() => setPage('Missions')}>Manage missions →</button></section>
         </div>
         <section className="panel monitor" style={{ marginTop: 13 }}><div className="panel-heading"><div><h3>System monitor</h3><p>This device, live</p></div><Cpu size={17} /></div>
-          {([['Processor', stats?.cpu ?? 0, ''], ['Memory', stats?.memory ?? 0, 'meter-cyan'], ['Storage', stats?.storage ?? 0, 'meter-blue']] as const).map(([label, v, k]) => <div className="monitor-item" key={label}><span>{label}</span><div className="meter"><i className={k} style={{ width: `${v}%` }} /></div><b>{pct(v)}%</b></div>)}</section>
+          {([['Processor', stats?.cpu ?? 0, ''], ['Memory', stats?.memory ?? 0, 'meter-cyan'], ['Storage', stats?.storage ?? 0, 'meter-blue']] as const).filter(([label]) => !(MOBILE && label === 'Processor')).map(([label, v, k]) => <div className="monitor-item" key={label}><span>{label}</span><div className="meter"><i className={k} style={{ width: `${v}%` }} /></div><b>{pct(v)}%</b></div>)}</section>
       </>}
     </div></main></div>;
 }
