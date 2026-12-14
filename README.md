@@ -48,7 +48,7 @@ Local build: install the Tauri prerequisites for your OS, then `npm ci && npm ru
 
 ## Phones and tablets
 
-The **Phone and tablet builds** workflow (`.github/workflows/mobile.yml`) makes an Android `.apk` and an iPhone/iPad `.app`. Run it from the Actions tab, or push to the `mobile` branch, then download the files from the run page. It does not publish a release.
+The **Phone and tablet builds** workflow (`.github/workflows/mobile.yml`) makes an Android `.apk` and an iPhone/iPad `.app`. Run it from the Actions tab, or push to the `mobile` branch, then download the files from the run page. It does not publish a release. The website's phone downloads are the files attached to the `phones` pre-release; replace them there to update the site.
 
 - **Android:** copy `NEXUS-android.apk` to the phone and open it (allow installing from that app when asked). Without your own signing key every build is signed with a one-off test key, so remove the old app before installing a newer one. To keep one key, add the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS`.
 - **iPhone and iPad:** Apple only runs signed apps. `NEXUS-ios-unsigned.ipa` has to be signed for your device first, with Xcode or a sideloading tool and your own Apple ID (a free one lasts 7 days), or through a paid Apple Developer account for TestFlight or the App Store. `NEXUS-ios-simulator.app.zip` runs in Xcode's Simulator without signing.
