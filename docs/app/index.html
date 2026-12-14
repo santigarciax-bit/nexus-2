@@ -1,148 +1,39 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#080b12"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Nexus">
-<meta name="description" content="Nexus Pocket — your AI command center on iPhone.">
-<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="../icon.png"><link rel="icon" href="../icon.png"><link rel="stylesheet" href="./app.css">
-<title>N.E.X.U.S. Pocket</title>
-</head>
-<body>
-<div class="app-shell" id="app-shell">
-<div class="menu-shade" id="menu-shade"></div>
-<aside class="sidebar" id="sidebar">
-  <div class="brand"><div class="brand-mark">✧</div><div><b>N.E.X.U.S.</b><span>INTELLIGENCE SYSTEM</span></div></div>
-  <div class="workspace"><div class="workspace-icon">N</div><div><strong>Personal workspace</strong><small>Pocket edition</small></div><span class="workspace-chev">⌄</span></div>
-  <div class="nav-label">WORKSPACE</div>
-  <nav class="nav-list" aria-label="Workspace">
-    <button class="nav-item selected" data-view="home"><span class="nav-icon">⌂</span>Command center</button>
-    <button class="nav-item" data-view="chat"><span class="nav-icon">▤</span>Conversations</button>
-    <button class="nav-item" data-view="missions"><span class="nav-icon">☷</span>Missions</button>
-    <button class="nav-item" data-view="agents"><span class="nav-icon">♙</span>Agents</button>
-    <button class="nav-item" data-view="knowledge"><span class="nav-icon">▣</span>Knowledge base</button>
-    <button class="nav-item" data-view="voice"><span class="nav-icon">◖</span>Voice</button>
-    <button class="nav-item" data-view="images"><span class="nav-icon">▧</span>Images</button>
-    <button class="nav-item" data-view="plugins"><span class="nav-icon">⊞</span>Plug-ins</button>
-    <button class="nav-item" data-view="connectors"><span class="nav-icon">⛓</span>Connectors</button>
-    <button class="nav-item" data-view="settings"><span class="nav-icon">⚙</span>Settings</button>
-  </nav>
-  <div class="side-bottom">
-    <div class="secure-note"><span class="shield">◇</span><div><b>Private by design</b><small>Workspace saved on this device</small></div></div>
-    <div class="profile"><div class="avatar">N</div><div><b>Nexus Pocket</b><small>Browser edition</small></div><span class="profile-more">···</span></div>
-  </div>
-</aside>
-<main class="main">
-  <header class="topbar">
-    <button class="icon-btn menu-btn" id="menu-btn" aria-label="Open navigation">☰</button>
-    <div class="crumb"><span>Workspace</span><span class="slash">/</span><b id="crumb-title">Command center</b></div>
-    <div class="top-actions"><div class="system-pill off" id="system-pill"><i></i><span id="system-status">Set up model</span></div><button class="top-avatar" id="top-settings" aria-label="Open settings">N</button></div>
-  </header>
-  <div class="content">
-    <section id="home-view" class="view">
-      <div class="welcome-row"><div><div class="eyebrow"><span class="live-dot"></span><span id="today"></span></div><h1>Your command center<span>.</span></h1><p>Welcome back. What are we working on today?</p></div></div>
-      <section class="hero">
-        <div class="hero-glow"></div><div class="hero-copy"><div class="eyebrow purple">✦ NEXUS INTELLIGENCE</div><h2>Think bigger.<br><em>Move with clarity.</em></h2><p>Your AI command center, now in your pocket.</p>
-          <form id="quick-form" class="prompt-box"><span class="prompt-spark">✦</span><input id="quick-prompt" placeholder="Ask anything, or describe a mission…" autocomplete="off"><button aria-label="Send prompt">↑</button></form>
-          <div class="suggestions"><span>TRY</span><button type="button" data-prompt="Help me plan my week">Plan my week</button><button type="button" data-prompt="Help me think through an idea">Explore an idea</button><button type="button" data-prompt="Summarize my notes">Summarize</button></div>
-        </div>
-        <div class="core-visual" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orbit orbit-three"></div><div class="core">✧</div><i class="orbit-dot dot-a"></i><i class="orbit-dot dot-b"></i><i class="orbit-dot dot-c"></i><div class="core-caption"><span>CORE SYSTEM</span><b id="core-state">READY</b></div></div>
-        <div class="hero-footer"><div><span class="foot-label">MODE</span><div class="provider"><b id="hero-mode">Advanced</b><span id="hero-provider" class="offline">Set up</span></div></div><div><span class="foot-label">CHAT STORAGE</span><div class="provider"><b>This device</b><span class="configured">Local</span></div></div><button class="connect-link" data-open-settings>⚙ Configure Nexus</button></div>
-      </section>
-      <div class="section-heading"><div><h3>Live overview</h3><p>Your Nexus Pocket workspace at a glance</p></div></div>
-      <section class="stats-grid">
-        <div class="stat-card"><div class="stat-top"><span>Conversations</span><span class="stat-icon violet">▤</span></div><div class="stat-value" id="stat-conversations">0</div><div class="stat-foot">Saved on this device</div></div>
-        <div class="stat-card"><div class="stat-top"><span>Messages</span><span class="stat-icon cyan">✦</span></div><div class="stat-value" id="stat-messages">0</div><div class="stat-foot">Across your conversations</div></div>
-        <div class="stat-card"><div class="stat-top"><span>Missions</span><span class="stat-icon green-icon">☷</span></div><div class="stat-value" id="stat-missions">0</div><div class="stat-foot">Open tasks in your workspace</div></div>
-        <div class="stat-card"><div class="stat-top"><span>Knowledge</span><span class="stat-icon blue">▣</span></div><div class="stat-value" id="stat-notes">0</div><div class="stat-foot">Notes saved on this device</div></div>
-      </section>
-      <div class="lower-grid">
-        <section class="panel"><div class="panel-heading"><div><h3>Recent conversations</h3><p>Pick up where you left off</p></div><button class="panel-link" data-goto-chat>All conversations →</button></div><div id="recent-list" class="feed-list"></div></section>
-        <section class="panel pocket-panel"><div class="panel-heading"><div><h3>Your workspace</h3><p>Available in Nexus Pocket</p></div></div><div class="pocket-row"><span class="pocket-check">✓</span><div><b>AI conversations</b><small>Basic hosted mode or your Advanced provider</small></div></div><div class="pocket-row"><span class="pocket-check">✓</span><div><b>Personal workspace tools</b><small>Missions, agents, notes, voice and images</small></div></div><div class="pocket-row"><span class="pocket-check">✓</span><div><b>Plug-ins &amp; connectors</b><small>Local tools and read-only service links</small></div></div></section>
-      </div>
-      <footer><span>AI can make mistakes. Check important information.</span><span>N.E.X.U.S. by <a href="https://github.com/santigarciax-bit">santigarciax-bit</a> · Pocket PWA built with OpenAI Codex and Anthropic Claude.</span></footer>
-    </section>
-
-    <section id="chat-view" class="view" hidden>
-      <div class="page-head"><div><div class="eyebrow">YOUR WORKSPACE</div><h1 class="page-title">Conversations</h1><p class="page-subtitle">Ideas, questions, and plans in one place.</p></div></div>
-      <div class="chat-layout">
-        <div class="chat-list"><div id="thread-list"></div></div>
-        <div class="chat-main">
-          <div class="chat-head"><span><i class="live-dot"></i> N.E.X.U.S. <small id="chat-model-label">· Advanced</small></span><div class="chat-tools"><label class="chat-select-label">Agent <select id="chat-agent"><option value="">Nexus</option></select></label><label class="kb-toggle"><input type="checkbox" id="use-kb" checked> Use knowledge</label><button class="small-setting" data-open-settings>⚙</button></div></div>
-          <div id="basic-chat" class="basic-chat" hidden><div class="chat-empty"><div class="basic-mark">✧</div><h2>Continue with Nexus Basic</h2><p>Basic mode runs on the hosted Nexus service. Open it in a new tab to sign in and chat. No Apple ID is needed.</p><a class="save-button link-button" href="https://project-nexus-ai.base44.app" target="_blank" rel="noopener">Open hosted Nexus ↗</a></div></div>
-          <div id="messages" class="chat-scroll" aria-live="polite"></div><div class="notice" id="notice" role="status"></div>
-          <form id="composer" class="prompt-box chat-input"><textarea id="prompt" rows="1" aria-label="Message Nexus" placeholder="Ask anything, or type a thought to explore…"></textarea><div class="composer-actions"><span>Enter to send · Shift + Enter for a new line</span><button id="send" type="submit" aria-label="Send">↑</button></div></form>
-        </div>
-      </div>
-    </section>
-
-    <section id="missions-view" class="view" hidden>
-      <div class="page-head"><div><div class="eyebrow">PLAN AND TRACK</div><h1 class="page-title">Missions</h1><p class="page-subtitle">Turn your ideas into clear next steps.</p></div></div>
-      <section class="panel"><div class="panel-heading"><div><h3>Create a mission</h3><p>Add a task to your personal workspace.</p></div></div><form id="mission-form" class="inline-form"><input id="mission-title" required maxlength="120" placeholder="What needs to get done?"><button class="save-button">＋ Add mission</button></form></section>
-      <div class="mission-board"><section class="panel mission-column"><div class="column-title"><h3>To do</h3><span id="count-todo">0</span></div><div id="missions-todo" class="card-list"></div></section><section class="panel mission-column"><div class="column-title"><h3>In progress</h3><span id="count-doing">0</span></div><div id="missions-doing" class="card-list"></div></section><section class="panel mission-column"><div class="column-title"><h3>Done</h3><span id="count-done">0</span></div><div id="missions-done" class="card-list"></div></section></div>
-    </section>
-
-    <section id="agents-view" class="view" hidden>
-      <div class="page-head"><div><div class="eyebrow">SPECIALIZED HELPERS</div><h1 class="page-title">Agents</h1><p class="page-subtitle">Create focused assistants with their own instructions.</p></div></div>
-      <section class="panel"><div class="panel-heading"><div><h3>Create an agent</h3><p>Agents apply their instructions to Advanced chats when selected.</p></div></div><form id="agent-form" class="stack-form"><div class="form-grid"><label>Name<input id="agent-name" required maxlength="50" placeholder="Research assistant"></label><label>Role<input id="agent-role" maxlength="100" placeholder="Research, planning, writing…"></label></div><label>Instructions<textarea id="agent-instructions" rows="4" placeholder="Describe how this agent should work."></textarea></label><button class="save-button">＋ Save agent</button></form></section>
-      <div id="agent-list" class="feature-grid"></div>
-    </section>
-
-    <section id="knowledge-view" class="view" hidden>
-      <div class="page-head"><div><div class="eyebrow">YOUR PRIVATE REFERENCE</div><h1 class="page-title">Knowledge base</h1><p class="page-subtitle">Save notes and optionally include them as context in Advanced chats.</p></div><label class="button-secondary file-button">Import files<input id="knowledge-import" type="file" accept=".txt,.md,.markdown,.csv,.json,text/plain,text/markdown,text/csv,application/json" multiple hidden></label></div>
-      <section class="panel"><div class="panel-heading"><div><h3>Add a note</h3><p>Notes are stored in this browser and stay on this device.</p></div></div><form id="note-form" class="stack-form"><input id="note-title" required maxlength="100" placeholder="Note title"><textarea id="note-content" required rows="5" placeholder="Write or paste useful information…"></textarea><div class="form-row"><small id="knowledge-total">0 notes</small><button class="save-button">＋ Save note</button></div></form></section>
-      <div id="note-list" class="feature-grid"></div>
-    </section>
-
-    <section id="voice-view" class="view" hidden>
-      <div class="page-head"><div><div class="eyebrow">SPEAK AND LISTEN</div><h1 class="page-title">Voice</h1><p class="page-subtitle">Use your browser’s speech tools for dictation and read-aloud.</p></div></div>
-      <section class="panel voice-panel"><div class="voice-orb">◖</div><h2>Voice workspace</h2><p class="muted">Dictation and speech use the browser’s speech services. Availability depends on your browser and language settings.</p><div class="voice-controls"><button id="voice-start" class="save-button">🎙 Start dictation</button><button id="voice-stop" class="button-secondary" disabled>Stop</button><button id="voice-speak" class="button-secondary">▶ Read text aloud</button><button id="voice-cancel" class="button-secondary">Stop speech</button></div><textarea id="voice-text" rows="7" placeholder="Your dictated words appear here. You can also type something for Nexus to read aloud."></textarea><div class="voice-controls"><button id="voice-send" class="button-secondary">Send to conversations</button><span id="voice-status" class="settings-status" aria-live="polite"></span></div></section>
-    </section>
-
-    <section id="images-view" class="view" hidden>
-      <div class="page-head"><div><div class="eyebrow">VISUAL STUDIO</div><h1 class="page-title">Images</h1><p class="page-subtitle">Create an image from a text prompt.</p></div></div>
-      <section class="panel"><div class="panel-heading"><div><h3>Generate an image</h3><p>Free generation sends your prompt to Pollinations. Choose a custom compatible image service in Settings.</p></div></div><form id="image-form" class="image-form"><textarea id="image-prompt" rows="3" required placeholder="Describe the image you want to create…"></textarea><div class="form-row"><label class="select-inline">Size <select id="image-size"><option value="1024x1024">Square</option><option value="1024x768">Landscape</option><option value="768x1024">Portrait</option></select></label><button id="image-generate" class="save-button">✧ Generate image</button></div></form><p id="image-status" class="settings-status" aria-live="polite"></p></section>
-      <div id="image-results" class="image-grid"></div>
-    </section>
-
-    <section id="plugins-view" class="view" hidden>
-      <div class="page-head"><div><div class="eyebrow">CUSTOM WORKFLOWS</div><h1 class="page-title">Plug-ins</h1><p class="page-subtitle">Save reusable prompt templates and HTTPS webhooks.</p></div><div class="head-actions"><button class="button-secondary" id="plugin-export">Export JSON</button><label class="button-secondary file-button">Import JSON<input id="plugin-import" type="file" accept="application/json,.json" hidden></label></div></div>
-      <section class="panel"><div class="panel-heading"><div><h3>Add a plug-in</h3><p>Prompt templates stay on this device. Webhooks receive the text you enter when you run them.</p></div></div><form id="plugin-form" class="stack-form"><div class="form-grid"><label>Name<input id="plugin-name" required maxlength="60" placeholder="Summarize text"></label><label>Type<select id="plugin-kind"><option value="prompt">Prompt template</option><option value="webhook">HTTPS webhook</option></select></label></div><label>Template or webhook URL<textarea id="plugin-value" rows="3" required placeholder="Template: use {{input}} where your text goes"></textarea></label><small id="plugin-help">Prompt templates use {{input}} where your text goes. Review webhook URLs before sharing plug-in exports.</small><button class="save-button">＋ Save plug-in</button></form></section>
-      <div id="plugin-list" class="feature-grid"></div>
-    </section>
-
-    <section id="connectors-view" class="view" hidden>
-      <div class="page-head"><div><div class="eyebrow">CONNECTED SERVICES</div><h1 class="page-title">Connectors</h1><p class="page-subtitle">Read-only service connections from your Nexus workspace.</p></div></div>
-      <section class="panel connector-github"><div class="panel-heading"><div><h3>GitHub · read-only</h3><p>Optionally connect a fine-grained, read-only personal access token to browse repositories, issues, pull requests, notifications and code.</p></div><span id="github-status" class="settings-badge">NOT CONNECTED</span></div><form id="github-form" class="inline-form"><input id="github-token" type="password" autocomplete="off" placeholder="GitHub token (read-only permissions)"><button class="save-button">Save token</button><button id="github-remove" class="danger-button" type="button">Remove</button></form><small class="privacy-note">The token is saved in this browser’s local storage. Use a token with the minimum read-only repository permissions you need. It is sent only to api.github.com when you use this GitHub browser.</small><div class="connector-actions"><button class="button-secondary" data-github-action="repos">Repositories</button><button class="button-secondary" data-github-action="issues">My issues</button><button class="button-secondary" data-github-action="prs">My pull requests</button><button class="button-secondary" data-github-action="notifications">Notifications</button></div><form id="github-search-form" class="inline-form"><input id="github-query" placeholder="Search code · include repo:owner/name"><button class="button-secondary">Search code</button></form><form id="github-file-form" class="inline-form"><input id="github-repo" placeholder="owner/repository"><input id="github-path" placeholder="path/to/file"><button class="button-secondary">Read file</button></form><pre id="github-file-output" class="github-code" hidden></pre><div id="github-results" class="connector-results"></div></section>
-      <div class="section-heading"><div><h3>Other desktop connectors</h3><p>Google, Notion, Linear and Slack need the desktop app’s protected sign-in bridge.</p></div></div><div class="feature-grid connector-grid"><article class="feature-card"><div class="feature-card-top"><span class="feature-icon">G</span><span class="settings-badge">DESKTOP</span></div><h3>Gmail</h3><p>Search and read messages through Google sign-in.</p><a href="https://mail.google.com" target="_blank" rel="noopener">Open Gmail ↗</a></article><article class="feature-card"><div class="feature-card-top"><span class="feature-icon">G</span><span class="settings-badge">DESKTOP</span></div><h3>Google Calendar</h3><p>Read events through Google sign-in.</p><a href="https://calendar.google.com" target="_blank" rel="noopener">Open Calendar ↗</a></article><article class="feature-card"><div class="feature-card-top"><span class="feature-icon">G</span><span class="settings-badge">DESKTOP</span></div><h3>Google Drive</h3><p>Search and read files through Google sign-in.</p><a href="https://drive.google.com" target="_blank" rel="noopener">Open Drive ↗</a></article><article class="feature-card"><div class="feature-card-top"><span class="feature-icon">N</span><span class="settings-badge">DESKTOP</span></div><h3>Notion</h3><p>Search and read pages using a Notion integration.</p><a href="https://www.notion.so" target="_blank" rel="noopener">Open Notion ↗</a></article><article class="feature-card"><div class="feature-card-top"><span class="feature-icon">L</span><span class="settings-badge">DESKTOP</span></div><h3>Linear</h3><p>Read issues from your Linear workspace.</p><a href="https://linear.app" target="_blank" rel="noopener">Open Linear ↗</a></article><article class="feature-card"><div class="feature-card-top"><span class="feature-icon">S</span><span class="settings-badge">DESKTOP</span></div><h3>Slack</h3><p>Browse channels and message history with a bot token.</p><a href="https://slack.com" target="_blank" rel="noopener">Open Slack ↗</a></article></div>
-      <p class="connector-limitation">Pocket runs as a static website, so it cannot use the desktop app’s secure credential vault or sign-in bridge for these services. They are not shown as connected here.</p>
-    </section>
-
-    <section id="settings-view" class="view" hidden>
-      <div class="page-head"><div><div class="eyebrow">PERSONALIZE YOUR WORKSPACE</div><h1 class="page-title">Settings</h1><p class="page-subtitle">Choose how Nexus works in your browser.</p></div></div>
-      <section class="panel mode-panel"><div class="panel-heading"><div><h3>Choose a mode</h3><p>Switch between hosted Basic mode and your own Advanced AI provider.</p></div></div><div class="mode-pick"><button type="button" class="mode-option" data-mode="basic"><b>Basic</b><small>No API key. Sign in to hosted Nexus.</small></button><button type="button" class="mode-option" data-mode="advanced"><b>Advanced</b><small>Use your AI keys, models and workspace tools.</small></button></div></section>
-      <section id="basic-settings" class="panel settings-panel" hidden><div class="panel-heading"><div><h3>Basic mode</h3><p>Continue on the official hosted Nexus service. Sign in there to use Basic mode; no Apple ID is involved.</p></div><span class="settings-badge">HOSTED NEXUS</span></div><a class="save-button link-button" href="https://project-nexus-ai.base44.app" target="_blank" rel="noopener">Open Nexus Basic ↗</a><p class="settings-note-text">The hosted service handles its own sign-in and chat. This browser edition opens it in a separate tab because a static website cannot securely read another website’s private session.</p></section>
-      <div id="advanced-settings">
-      <section class="panel settings-panel"><div class="panel-heading"><div><h3>AI provider</h3><p>Credentials stay in this browser and are sent directly to the provider you choose.</p></div><span id="provider-badge" class="settings-badge">OPENROUTER</span></div>
-          <form id="settings-form" class="settings-form"><label for="provider">Provider</label><select id="provider"><option value="openrouter">OpenRouter</option><option value="cloud">NexAi Cloud</option><option value="custom1">Custom service 1</option><option value="custom2">Custom service 2</option><option value="auto">Automatic fallback</option></select>
-            <div id="openrouter-config" class="provider-config"><label for="api-key">OpenRouter API key</label><input id="api-key" type="password" autocomplete="off" placeholder="sk-or-…" spellcheck="false"><small>Get a key at openrouter.ai/keys. Your key is stored in this browser’s local storage, not a secure vault.</small><label for="model">Model ID</label><input id="model" type="text" value="openrouter/free" autocomplete="off" spellcheck="false"><small><code>openrouter/free</code> routes to available models; capacity can be limited.</small></div>
-            <div id="cloud-config" class="provider-config" hidden><label for="cloud-url">NexAi Cloud URL</label><input id="cloud-url" type="url" placeholder="https://your-service.workers.dev"><small>Connect your own Nexus Cloudflare Worker. Its URL must allow requests from this GitHub Pages site.</small><label for="cloud-token">Device token</label><input id="cloud-token" type="password" autocomplete="off" placeholder="Connect to create a token"><div class="form-row"><button type="button" id="cloud-connect" class="button-secondary">Connect this device</button><button type="button" id="cloud-disconnect" class="danger-button">Disconnect</button></div></div>
-            <div id="custom1-config" class="provider-config" hidden><label for="custom1-url">Custom service 1 · API root URL</label><input id="custom1-url" type="url" placeholder="https://api.example.com/v1"><small>Use an OpenAI-compatible API root. Local services such as Ollama can use http://localhost:11434/v1 from the same computer.</small><label for="custom1-model">Model ID</label><input id="custom1-model" type="text" placeholder="model-name"><label for="custom1-key">API key (optional for local services)</label><input id="custom1-key" type="password" autocomplete="off" placeholder="API key"></div>
-            <div id="custom2-config" class="provider-config" hidden><label for="custom2-url">Custom service 2 · API root URL</label><input id="custom2-url" type="url" placeholder="https://api.example.com/v1"><label for="custom2-model">Model ID</label><input id="custom2-model" type="text" placeholder="model-name"><label for="custom2-key">API key (optional for local services)</label><input id="custom2-key" type="password" autocomplete="off" placeholder="API key"></div>
-            <div class="fallback-panel"><b>Automatic fallback order</b><small>If Automatic fallback is selected, Nexus tries ready providers in this order.</small><div id="provider-order" class="provider-order"></div></div>
-            <div class="settings-actions"><button type="button" id="forget-key" class="danger-button">Remove saved credentials</button><button class="save-button" id="save-settings">Save settings</button></div><p id="settings-status" class="settings-status" aria-live="polite"></p>
-          </form>
-        </section>
-        <section class="panel settings-panel"><div class="panel-heading"><div><h3>Image service</h3><p>Use the free image endpoint or configure an OpenAI-compatible image API.</p></div><span class="settings-badge">IMAGES</span></div><form id="image-settings-form" class="settings-form"><label for="image-provider">Image provider</label><select id="image-provider"><option value="pollinations">Pollinations · no key</option><option value="custom">Custom compatible service</option></select><div id="custom-image-config" class="provider-config" hidden><label for="image-url">API root URL</label><input id="image-url" type="url" placeholder="https://api.example.com/v1"><label for="image-model">Image model</label><input id="image-model" placeholder="image-model"><label for="image-key">Image API key</label><input id="image-key" type="password" autocomplete="off" placeholder="API key"></div><button class="save-button">Save image settings</button><p id="image-settings-status" class="settings-status" aria-live="polite"></p></form></section>
-        <section class="panel settings-panel"><div class="panel-heading"><div><h3>Local workspace</h3><p>Back up or remove conversations, missions, agents, notes and plug-ins saved in this browser.</p></div></div><div class="data-actions"><button id="export-workspace" class="button-secondary">Export workspace JSON</button><label class="button-secondary file-button">Import workspace JSON<input id="workspace-import" type="file" accept="application/json,.json" hidden></label><button id="clear-workspace" class="danger-button">Clear workspace data</button></div><p id="data-status" class="settings-status" aria-live="polite"></p><small class="privacy-note">API keys and connector tokens are never included in workspace exports.</small></section>
-      </div>
-      <section class="panel settings-about"><div class="panel-heading"><div><h3>About Nexus Pocket</h3><p>A browser edition of N.E.X.U.S. 2.0.</p></div></div><p>Chat history and workspace data stay in this browser. Requests go directly to the selected provider. Some desktop integrations that rely on a secure app credential vault are not available on the web.</p><div class="about-links"><a href="https://github.com/santigarciax-bit/nexus-2">Source on GitHub ↗</a><a href="https://openrouter.ai/keys">Get an OpenRouter key ↗</a></div></section>
-      <footer><span>AI can make mistakes. Check important information.</span><span>N.E.X.U.S. by <a href="https://github.com/santigarciax-bit">santigarciax-bit</a> · Pocket PWA built with OpenAI Codex and Anthropic Claude.</span></footer>
-    </section>
-  </div>
-</main>
-</div>
-<script src="./app.js" defer></script>
-</body></html>
-
-
-
+<!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/><meta name="theme-color" content="#080b12"/><link rel="manifest" href="manifest.webmanifest"/><title>N.E.X.U.S. 2.0</title>
+<style>
+html,body{margin:0;background:#080b12}
+#splash{position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:radial-gradient(circle at 50% 42%,#1b1440 0,#0b0e18 55%,#080b12 100%);color:#e7e9f1;font-family:'DM Sans','Segoe UI',system-ui,sans-serif;transition:opacity .6s ease}
+#splash.out{opacity:0;pointer-events:none}
+html:has(#splash:not(.out)){overflow:hidden}
+#splash svg{width:230px;height:230px;overflow:visible;animation:sp-in 1s ease-out both}
+#splash .nuc{transform-origin:100px 100px;animation:sp-pulse 1.6s ease-in-out infinite}
+#splash h1{margin:0;font:700 26px 'Space Grotesk','Segoe UI',sans-serif;letter-spacing:7px;animation:sp-fade 1s .3s ease-out both}
+#splash p{margin:0;color:#8d94a6;font-size:12px;letter-spacing:2px;animation:sp-fade 1s .5s ease-out both}
+#splash .bar{width:170px;height:3px;border-radius:3px;background:#1d2230;overflow:hidden;animation:sp-fade 1s .6s ease-out both}
+#splash .bar i{display:block;height:100%;width:40%;border-radius:3px;background:linear-gradient(90deg,#8e60f6,#6ec8ff);animation:sp-bar 1.3s ease-in-out infinite}
+@keyframes sp-in{from{opacity:0;transform:scale(.7) rotate(-25deg)}to{opacity:1;transform:none}}
+@keyframes sp-fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes sp-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.18)}}
+@keyframes sp-bar{0%{margin-left:-40%}100%{margin-left:100%}}
+#splash .up,#splash small,#splash .ring{display:none}
+#splash.updating svg{width:260px;height:260px;margin:30px 0 22px}
+#splash.updating .ring{display:inline}
+#splash .ring circle{fill:none;stroke-width:5}
+#splash .ring .track{stroke:#232942}
+#splash .ring .fill{stroke:url(#rg);stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;filter:drop-shadow(0 0 5px #8e60f6);transition:stroke-dashoffset .3s ease}
+#splash.updating h1{font-size:44px;letter-spacing:1px;font-variant-numeric:tabular-nums;animation:none}
+#splash.updating p{color:#c1aaff;font-size:13px;margin-top:-8px}
+#splash.updating .bar{display:none}
+#splash.updating .up{display:block;font-size:13px;color:#a9b0c4}
+#splash.updating small{display:block;color:#6b7388;font-size:11px;margin-top:8px}
+@media (prefers-reduced-motion:reduce){#splash *{animation-duration:.01s!important}}
+</style>  <script type="module" crossorigin src="./assets/index-CAnTqOJS.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/tauriCore-KlamAtye.js">
+  <link rel="modulepreload" crossorigin href="./assets/webhookUrl-Cyl9Wepe.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-CtyieJKZ.css">
+</head><body>
+<div id="splash" aria-label="Loading N.E.X.U.S."><svg viewBox="0 0 200 200"><defs><filter id="g" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><radialGradient id="n"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#b79cff"/><stop offset="1" stop-color="#8e60f6" stop-opacity="0"/></radialGradient><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8e60f6"/><stop offset="1" stop-color="#6ec8ff"/></linearGradient></defs>
+<g class="ring"><circle class="track" cx="100" cy="100" r="112"/><circle class="fill" cx="100" cy="100" r="112" pathLength="100" transform="rotate(-90 100 100)"/></g>
+<g transform="rotate(0 100 100)"><ellipse cx="100" cy="100" rx="88" ry="33" fill="none" stroke="#c1aaff" stroke-opacity=".85" stroke-width="2.2"/><circle r="6" fill="#6ec8ff" filter="url(#g)"><animateMotion dur="2.6s" repeatCount="indefinite" begin="-0.0s" path="M188,100 a88,33 0 1,0 -176,0 a88,33 0 1,0 176,0"/></circle></g><g transform="rotate(60 100 100)"><ellipse cx="100" cy="100" rx="88" ry="33" fill="none" stroke="#c1aaff" stroke-opacity=".85" stroke-width="2.2"/><circle r="6" fill="#6ec8ff" filter="url(#g)"><animateMotion dur="3.2s" repeatCount="indefinite" begin="-0.9s" path="M188,100 a88,33 0 1,0 -176,0 a88,33 0 1,0 176,0"/></circle></g><g transform="rotate(120 100 100)"><ellipse cx="100" cy="100" rx="88" ry="33" fill="none" stroke="#c1aaff" stroke-opacity=".85" stroke-width="2.2"/><circle r="6" fill="#6ec8ff" filter="url(#g)"><animateMotion dur="3.9s" repeatCount="indefinite" begin="-1.8s" path="M188,100 a88,33 0 1,0 -176,0 a88,33 0 1,0 176,0"/></circle></g>
+<g class="nuc"><circle cx="100" cy="100" r="30" fill="url(#n)"/><circle cx="100" cy="100" r="11" fill="#fff"/><circle cx="100" cy="100" r="6.5" fill="#8e60f6"/></g></svg>
+<h1>N.E.X.U.S.</h1><p>INTELLIGENCE SYSTEM</p><div class="bar"><i></i></div><div class="up"></div><small>Your chats, keys and settings are kept</small></div>
+<div id="root"></div></body></html>

@@ -1,6 +1,7 @@
 /** What the dashboard says about whether chat will work. Basic mode needs a sign-in, not keys. */
-export function systemStatus(mode: string, signedIn: boolean | null, connected: number) {
+export function systemStatus(mode: string, signedIn: boolean | null, connected: number, web = false) {
   if (mode === 'basic') {
+    if (web) return { ready: true, pill: 'Free AI (pollinations.ai) · Ready', core: 'Online' };
     if (signedIn === null) return { ready: false, pill: 'Basic mode', core: 'Checking…' };
     return signedIn
       ? { ready: true, pill: 'Basic mode · signed in', core: 'Online' }

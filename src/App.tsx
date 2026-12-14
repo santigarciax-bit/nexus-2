@@ -15,6 +15,7 @@ import UpdateBanner from './UpdateBanner';
 import Feedback from './Feedback';
 import RemoteMenu from './RemoteMenu';
 import { MOBILE } from './device';
+import { WEB } from './platform';
 import ConfirmBox from './ConfirmBox';
 import { useBack } from './useBack';
 
@@ -48,23 +49,23 @@ export default function App() {
       .then(([s, c, m, k, set]) => { setBasic(set.mode === 'basic'); setStats(s); setConvs(c); setMissions(m); setKeys(k); setError(''); })
       .catch(e => setError(errText(e)));
   }, []);
-  useEffect(() => { if (!inTauri()) { setError('Run inside the desktop app: npm run tauri dev'); return; } refresh(); const t = setInterval(refresh, 3000); return () => clearInterval(t); }, [refresh]);
+  useEffect(() => { if (!inTauri()) { setError('Run inside the desktop app: npm run tauri dev'); return; } refresh(); const t = setInterval(refresh, WEB ? 10000 : 3000); return () => clearInterval(t); }, [refresh]);
 
   function submit(e: React.FormEvent) { e.preventDefault(); if (prompt.trim()) { setPending(prompt.trim()); setPrompt(''); setPage('Conversations'); } }
   const connected = PROVIDERS.filter(p => keys[p.id]);
-  const status = systemStatus(basic ? 'basic' : 'advanced', signedIn, connected.length);
+  const status = systemStatus(basic ? 'basic' : 'advanced', signedIn, connected.length, WEB);
   const date = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date()).toUpperCase();
 
   return <div className={'app-shell' + (menu ? ' menu-open' : '')}>{menu && <div className="menu-shade" onClick={() => setMenu(false)} />}<aside className="sidebar">
     <div className="brand"><div className="brand-mark"><Network size={19} /></div><div><b>N.E.X.U.S.</b><span>INTELLIGENCE SYSTEM</span></div></div>
     <div className="nav-label">WORKSPACE</div>
     <nav>{nav.filter(([name]) => !(basic && name === 'Agents')).map(([name, Icon]) => <button key={name} onClick={() => { setPage(name); setMenu(false); }} className={'nav-item ' + (page === name ? 'selected' : '')}><Icon size={17} />{name}{name === 'Missions' && !!stats?.missions_open && <span className="nav-count">{stats.missions_open}</span>}</button>)}</nav>
-    <div className="side-bottom"><button className="nav-item feedback-btn" onClick={() => { setFeedback(true); setMenu(false); }}><MessageSquarePlus size={17} />Feedback</button>{!MOBILE && <RemoteMenu />}<div className="secure-note"><ShieldCheck size={16} /><div><b>Private by design</b><small>Keys live in {VAULT}</small></div></div></div>
+    <div className="side-bottom"><button className="nav-item feedback-btn" onClick={() => { setFeedback(true); setMenu(false); }}><MessageSquarePlus size={17} />Feedback</button>{(!MOBILE || WEB) && <RemoteMenu />}<div className="secure-note"><ShieldCheck size={16} /><div><b>Private by design</b><small>Keys live in {VAULT}</small></div></div></div>
   </aside><main className="main">
     <UpdateBanner />
     <ConfirmBox />
     {feedback && <Feedback onClose={() => setFeedback(false)} />}
-    <header className="topbar">{MOBILE && <button className="icon-btn menu-btn" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(open => !open)}><Menu size={18} /></button>}<div className="crumb"><span>Workspace</span><span className="slash">/</span><b>{page}</b></div>
+    <header className="topbar">{(MOBILE || WEB) && <button className="icon-btn menu-btn" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(open => !open)}><Menu size={18} /></button>}<div className="crumb"><span>Workspace</span><span className="slash">/</span><b>{page}</b></div>
       <div className="top-actions"><div className={'system-pill' + (status.ready ? '' : ' off')}><i />{status.pill}</div></div></header>
     <div className="content">
       {error && <div className="error-note">{error}</div>}
