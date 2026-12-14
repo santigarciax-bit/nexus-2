@@ -1,0 +1,7 @@
+{
+  "port": 3579,
+  "twilioAccountSid": "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "twilioAuthToken":  "your_auth_token_here",
+  "publicUrl":        "https://your-tunnel.ngrok-free.app",
+  "openrouterKey":    ""
+}
