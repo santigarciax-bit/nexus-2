@@ -439,7 +439,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # The link is a download as soon as the machine is ready (no need to wait for the run to end)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: remote-link
@@ -552,7 +552,7 @@ jobs:
           done
 
       # every log from this machine, kept for finding out why something broke
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: end-logs
