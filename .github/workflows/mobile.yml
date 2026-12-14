@@ -2,11 +2,19 @@ name: Phone and tablet builds
 # Builds N.E.X.U.S. for Android (.apk) and iPhone/iPad (.app), starts each on a virtual phone and
 # tablet, and photographs the screen. Run it from the Actions tab, or push to the "mobile" branch.
 # The apps and screenshots come back as downloads at the bottom of the run page.
-# It never creates or changes a release.
+# The website's phone downloads are replaced only when a version release (v*) is published, or
+# when this is run from "main" with "publish" ticked.
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Replace the website's phone downloads with this build (main only)
+        type: boolean
+        default: false
   push:
     branches: [mobile]
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -14,7 +22,11 @@ permissions:
 jobs:
   android:
     name: Android (.apk)
+    if: github.event_name != 'release' || (!github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v'))
     runs-on: ubuntu-latest
+    env:
+      # OpenJDK 17 can decode Base64 wrongly on processors with AVX-512; keep the build's Java off it.
+      JAVA_TOOL_OPTIONS: -XX:UseAVX=2
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -116,6 +128,7 @@ jobs:
 
   ios:
     name: iPhone and iPad (.app)
+    if: github.event_name != 'release' || (!github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v'))
     runs-on: macos-15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -176,3 +189,43 @@ jobs:
         with:
           name: screenshots-ios
           path: shots
+
+  publish:
+    name: Put the apps on the website
+    # Runs only after both apps built and started. The website links to the files of the "phones" pre-release.
+    needs: [android, ios]
+    if: github.event_name == 'release' || (inputs.publish && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-phones
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: ${{ github.ref_name }}
+      COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: nexus-android-apk
+          path: files
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: nexus-ios-app
+          path: files
+      - name: Replace the downloads
+        run: |
+          set -euo pipefail
+          gh release upload phones files/NEXUS-android.apk files/NEXUS-ios-unsigned.ipa files/NEXUS-ios-device-unsigned.app.zip files/NEXUS-ios-simulator.app.zip --clobber
+          cat > notes.md <<EOF
+          Early builds of N.E.X.U.S. for phones and tablets, so far tried only on virtual devices.
+          Built from $SOURCE (${COMMIT:0:7}).
+
+          - NEXUS-android.apk: Android 7 or newer. If it will not install over an older build, uninstall that one first.
+          - NEXUS-ios-unsigned.ipa and NEXUS-ios-device-unsigned.app.zip: iPhone and iPad, iOS 15 or newer. Unsigned, so sign it with your own Apple ID first.
+          - NEXUS-ios-simulator.app.zip: for Xcode's Simulator on a Mac.
+
+          Add your own AI key under Settings; phones have no Basic mode.
+          EOF
+          gh release edit phones --notes-file notes.md
