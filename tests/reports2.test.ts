@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { localDay, localStamp, parseUtc } from '../src/when.ts';
-import { safeHookUrl } from '../src/webhookUrl.ts';
+import { HOOK_RULE, safeHookUrl } from '../src/webhookUrl.ts';
 import { speakPieces } from '../src/speakPieces.ts';
 import { unlessStalled } from '../src/stall.ts';
 
@@ -66,4 +66,8 @@ test('no catalog plug-in repeats the name of a built-in one under another comman
     const twin = built.find(b => b.name === name);
     assert.ok(!twin || twin.command === command, `"${name}" would appear twice (/${twin?.command} and /${command})`);
   }
+});
+
+test('the web hook rule makes sense on a phone too', () => {
+  assert.match(HOOK_RULE, /this device/);
 });
