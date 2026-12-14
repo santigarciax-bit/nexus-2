@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { api, errText, type Note } from './api';
 import { localDay } from './when';
+import { askConfirm } from './confirm';
 
 const MAX_BYTES = 200_000;
 
@@ -55,7 +56,7 @@ export default function Knowledge({ onChanged }: { onChanged: () => void }) {
         <div className="note-text"><b>{n.title}</b><small>{n.content.slice(0, 160) || 'Empty note'}</small></div>
         <time>{localDay(n.created)}</time>
         <button className="icon-btn" aria-label="Edit note" onClick={() => setForm({ id: n.id, title: n.title, content: n.content })}><Pencil size={15} /></button>
-        <button className="icon-btn" aria-label="Delete note" onClick={() => window.confirm(`Delete “${n.title}”?`) && api.deleteNote(n.id).then(done).catch(e => setError(errText(e)))}><Trash2 size={15} /></button>
+        <button className="icon-btn" aria-label="Delete note" onClick={async () => { if (await askConfirm(`Delete “${n.title}”?`)) api.deleteNote(n.id).then(done).catch(e => setError(errText(e))); }}><Trash2 size={15} /></button>
       </div>)}
       {!shown.length && <small className="muted">{items.length ? 'No notes match.' : 'No notes yet. Add one or import files.'}</small>}
     </section>

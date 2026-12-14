@@ -128,3 +128,9 @@ fn phones_offer_only_the_connectors_whose_sign_in_works_there() {
     assert!(offered(true).any(|s| s.id == "github"));
     assert_eq!(offered(false).count(), SPECS.len());
 }
+
+#[test]
+fn a_link_that_will_not_open_names_the_right_app() {
+    assert_eq!(open_failed("mailto:a@b.co?subject=x", "no handler"), "Could not open your mail app: no handler");
+    assert_eq!(open_failed("https://example.com", "no handler"), "Could not open the browser: no handler");
+}

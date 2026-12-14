@@ -91,6 +91,7 @@
 .feedback-btn{margin-bottom:8px}
 .modal-back{position:fixed;inset:0;z-index:80;background:#05070dcc;display:grid;place-items:center}
 .modal{width:min(520px,92vw);background:#0e121b;border:1px solid #2a2f40;border-radius:14px;padding:18px 20px;box-shadow:0 20px 60px #000a;display:flex;flex-direction:column;gap:12px}
+.confirm-back{z-index:90}.confirm-back p{margin:0;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 .modal-head{display:flex;justify-content:space-between;align-items:center}.modal-head h3{margin:0;font:600 16px 'Space Grotesk'}
 .modal textarea{width:100%;resize:vertical;background:#0b0e16;border:1px solid #2a2f40;border-radius:8px;color:#e7e9f1;padding:10px;font:inherit;font-size:13px}
 .fb-kinds{display:flex;gap:6px;flex-wrap:wrap}.fb-kinds button{background:#191b29;border:1px solid #292b3b;color:#b9bfd0;border-radius:20px;padding:5px 12px;font-size:12px;cursor:pointer}.fb-kinds button.on{background:#2b2145;border-color:#8e60f6;color:#eadfff}
@@ -167,4 +168,32 @@ html.mobile .chat-main{flex:1}
 html.mobile .chat-head,html.mobile .chat-tools{flex-wrap:wrap}
 html.mobile .chat-input{flex-wrap:wrap}
 html.mobile .chat-input textarea{flex-basis:100%;order:-1}
+}
+
+/* Long titles wrap instead of running into the next row; wide bars wrap instead of pushing the page sideways. */
+html.mobile .timeline-row{height:auto;min-height:43px;padding:6px 0}
+html.mobile .timeline-row>div:nth-child(2){min-width:0;overflow-wrap:anywhere}
+html.mobile .pl-bar{flex-wrap:wrap}
+html.mobile .pl-tabs{max-width:100%;overflow-x:auto}
+html.mobile .pl-search input{min-width:0}
+html.mobile .chat-head label:not(.check){display:flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+html.mobile .chat-head select{min-width:0;max-width:100%}
+/* Tall boxes (Feedback) scroll inside themselves. */
+html.mobile .modal{max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto}
+html.mobile .modal>*{flex-shrink:0}
+/* Phones on their side: keep clear of the notch and rounded corners. */
+html.mobile .topbar{padding-right:max(24px,env(safe-area-inset-right));padding-left:24px}
+html.mobile .content{padding-right:max(24px,env(safe-area-inset-right))}
+@media (min-width:900px) and (max-width:1150px){
+html.mobile .sidebar{width:calc(218px + env(safe-area-inset-left));padding-left:calc(14px + env(safe-area-inset-left))}
+html.mobile .main{margin-left:calc(218px + env(safe-area-inset-left))}
+}
+@media (max-width:899px){
+html.mobile .sidebar{width:calc(250px + env(safe-area-inset-left));padding-left:calc(14px + env(safe-area-inset-left))}
+html.mobile .topbar{padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}
+html.mobile .content{padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}
+}
+/* Typing with the keyboard up leaves a short window: give the room to the messages. */
+@media (max-height:520px){
+html.mobile .chat-layout:has(textarea:focus) .chat-list,html.mobile .chat-layout:has(textarea:focus) .chat-head{display:none}
 }

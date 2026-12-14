@@ -1,5 +1,6 @@
 import { api } from './api';
 import { speakPieces } from './speakPieces';
+import { canReadAloud } from './chatLogic';
 
 // Replies are spoken with Windows voices (free, offline) or an OpenRouter voice such as Fish Audio S3 Pro.
 export const canSpeak = () => 'speechSynthesis' in window;
@@ -11,6 +12,8 @@ export const setTtsErrorHandler = (fn: ((m: string) => void) | null) => { onTtsE
 /** Reads which reply voice is chosen in Settings. */
 export async function loadTts() { try { tts = { source: (await api.getSettings()).tts_source ?? 'windows' }; } catch { /* keep current */ } }
 export function speak(text: string) { void speakAsync(text); }
+/** Whether a "read aloud" button can do anything here. Call after loadTts(). */
+export const canReadHere = () => canReadAloud(canSpeak(), tts.source);
 export function stopSpeaking() {
   token++;
   current?.pause(); current = null;

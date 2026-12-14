@@ -1,5 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { OS, vaultName } from './device';
+import { WEB } from './platform';
 
 export type ProviderId = 'nexai' | 'openrouter' | 'custom1' | 'custom2' | 'image';
 export const PROVIDERS: { id: ProviderId; name: string }[] = [
@@ -9,7 +10,7 @@ export const PROVIDERS: { id: ProviderId; name: string }[] = [
   { id: 'custom2', name: 'Cloud 3' },
 ];
 // Where this device keeps the saved keys, as shown to the person.
-export const VAULT = vaultName(OS);
+export const VAULT = WEB ? 'this browser' : vaultName(OS);
 export const providerName = (id?: string | null) => id === 'basic' ? 'Basic' : PROVIDERS.find(p => p.id === id)?.name ?? id ?? '';
 
 export type AttachmentMeta = { id: number; name: string; mime: string };
@@ -24,7 +25,7 @@ export type Note = { id: number; title: string; content: string; created: string
 export type Mission = { id: number; title: string; status: 'todo' | 'doing' | 'done'; created: string };
 export type Stats = { cpu: number; memory: number; storage: number; conversations: number; messages: number; missions_open: number; missions_total: number; providers_connected: number };
 
-export const inTauri = () => '__TAURI_INTERNALS__' in window;
+export const inTauri = () => WEB || '__TAURI_INTERNALS__' in window;
 const call = <T,>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args);
 
 export const api = {

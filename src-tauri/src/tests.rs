@@ -349,10 +349,12 @@ fn keys_kept_in_a_file_survive_a_restart_and_can_be_removed() {
     again.delete("never-saved").unwrap();
     assert_eq!(again.get("custom1"), None);
     assert_eq!(again.get("openrouter"), Some("two".into()));
-    // A damaged file is reported, never silently replaced by one that lost the other keys.
+    // A damaged file must not stop keys being saved for good. It is put aside, not thrown away.
     std::fs::write(&file, "{not json").unwrap();
-    assert!(again.set("custom2", "four").is_err());
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{not json");
+    assert_eq!(again.get("openrouter"), None);
+    again.set("custom2", "four").unwrap();
+    assert_eq!(again.get("custom2"), Some("four".into()));
+    assert_eq!(std::fs::read_to_string(file.with_extension("damaged.json")).unwrap(), "{not json");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

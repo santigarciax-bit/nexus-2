@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, errText, PROVIDERS, type ProviderId } from './api';
 import { MOBILE } from './device';
 import { addressNote } from './status';
-import { loadTts, setTtsErrorHandler, speakAsync } from './voice';
+import { canSpeak, loadTts, setTtsErrorHandler, speakAsync } from './voice';
 
 export default function Settings({ onChanged }: { onChanged: () => void }) {
   const [status, setStatus] = useState<Record<string, boolean>>({});
@@ -72,7 +72,7 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
       </div>
     </section>
     <section className="panel list-panel">
-      <div className="panel-heading"><div><h3>Additional cloud services</h3><p>Any OpenAI-compatible endpoint (OpenRouter, Groq, Together, your own server, or local Ollama at http://localhost:11434/v1). URL is the API root. A key is needed, except for servers on your own computer or network (like Ollama).</p></div></div>
+      <div className="panel-heading"><div><h3>Additional cloud services</h3><p>Any OpenAI-compatible endpoint (OpenRouter, Groq, Together, your own server, or {MOBILE ? 'Ollama on a computer on your network, such as http://192.168.1.20:11434/v1' : 'local Ollama at http://localhost:11434/v1'}). URL is the API root. A key is needed, except for servers on your own {MOBILE ? 'network' : 'computer or network'} (like Ollama).</p></div></div>
       {(['custom1', 'custom2'] as const).map((id, n) => <div className="provider-row" key={id}>
         <b>Cloud {n + 2}</b>
         <span className={status[id] ? 'green' : 'muted'}>{status[id] ? '● Ready' : settings['url_' + id]?.trim() ? 'Needs a key' : 'Not set'}</span>
@@ -98,7 +98,7 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
       </div>
     </section>
     <section className="panel list-panel">
-      <div className="panel-heading"><div><h3>Voice</h3><p>{(settings.tts_source ?? 'windows') === 'openrouter' ? 'Replies are read aloud by an OpenRouter voice, so the reply text is sent to OpenRouter.' : 'Replies are read aloud with your system voices (free, offline).'} Speech recognition sends your recording to the service chosen here.</p></div></div>
+      <div className="panel-heading"><div><h3>Voice</h3><p>{(settings.tts_source ?? 'windows') === 'openrouter' ? 'Replies are read aloud by an OpenRouter voice, so the reply text is sent to OpenRouter.' : canSpeak() ? 'Replies are read aloud with your system voices (free, offline).' : 'This device has no system voice, so choose an OpenRouter voice to have replies read aloud.'} Speech recognition sends your recording to the service chosen here.</p></div></div>
       <div className="provider-row">
         <select value={settings.stt_source ?? 'nexai'} onChange={e => run(api.setSetting('stt_source', e.target.value), 'Speech source saved.')} aria-label="Speech recognition source">
           <option value="nexai">NexAi Cloud</option><option value="openrouter">OpenRouter</option><option value="custom1">Cloud 2</option><option value="custom2">Cloud 3</option></select>
@@ -107,7 +107,7 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
       </div>
       <div className="provider-row"><b>Reply voice</b>
         <select value={settings.tts_source ?? 'windows'} onChange={e => run(api.setSetting('tts_source', e.target.value).then(loadTts), 'Reply voice saved.')} aria-label="Reply voice">
-          <option value="windows">System voice (free, offline)</option><option value="openrouter">OpenRouter voice (e.g. Fish Audio S3 Pro)</option></select>
+          <option value="windows">{canSpeak() ? 'System voice (free, offline)' : 'System voice (not on this device)'}</option><option value="openrouter">OpenRouter voice (e.g. Fish Audio S3 Pro)</option></select>
         {(settings.tts_source ?? 'windows') === 'openrouter' && <>
           <input placeholder="fish-audio/s3-pro:free" defaultValue={settings.tts_model} key={'tm' + (settings.tts_model ?? '')} aria-label="Voice model"
             onBlur={e => e.target.value.trim() && e.target.value !== (settings.tts_model ?? '') && run(api.setSetting('tts_model', e.target.value), 'Voice model saved.')} />
@@ -117,7 +117,7 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
             onBlur={e => e.target.value.trim() && e.target.value !== (settings.tts_rate ?? '') && run(api.setSetting('tts_rate', e.target.value), 'Sample rate saved.')} /></>}
         <button className="button-secondary" onClick={() => { setTtsErrorHandler(setNote); loadTts().then(() => speakAsync('Hello! This is how I will sound.')); }}>Test voice</button>
       </div>
-      {(settings.tts_source ?? 'windows') === 'openrouter' && <p className="muted">Uses your OpenRouter key (Settings → OpenRouter). The :free model costs nothing but may be rate-limited or unavailable; if it fails, your system voice is used and the reason is shown.</p>}
+      {(settings.tts_source ?? 'windows') === 'openrouter' && <p className="muted">Uses your OpenRouter key (Settings → OpenRouter). The :free model costs nothing but may be rate-limited or unavailable; if it fails, {canSpeak() ? 'your system voice is used and ' : ''}the reason is shown.</p>}
       {(settings.stt_source ?? 'nexai') !== 'nexai' && <p className="muted">The model must accept audio input. On OpenRouter this uses paid credits (a few cents per hour of speech with Gemini Flash), not the free models.</p>}
     </section>
     <section className="panel list-panel">

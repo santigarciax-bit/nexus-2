@@ -10,8 +10,14 @@ export const filesThatFit = <T,>(already: number, incoming: T[], max: number) =>
   skipped: Math.max(0, already + incoming.length - max),
 });
 
-/** Enter sends. Shift+Enter is a new line, and Enter that finishes composing a character does nothing. */
-export const isSendKey = (e: { key: string; shiftKey: boolean; isComposing?: boolean }) => e.key === 'Enter' && !e.shiftKey && !e.isComposing;
+/**
+ * Enter sends. Shift+Enter is a new line, and Enter that finishes composing a character does nothing.
+ * On a phone or tablet Enter is always a new line (on-screen keyboards have no Shift+Enter).
+ */
+export const isSendKey = (e: { key: string; shiftKey: boolean; isComposing?: boolean }, phone = false) => !phone && e.key === 'Enter' && !e.shiftKey && !e.isComposing;
+
+/** Android's web view has no system voice, but an OpenRouter voice still works there. */
+export const canReadAloud = (systemVoice: boolean, source: string) => systemVoice || source === 'openrouter';
 
 /** A message that could not be sent goes back in the box, above anything typed since. */
 export const restoreDraft = (failed: string, current: string) => (current.trim() ? `${failed}\n\n${current}` : failed);

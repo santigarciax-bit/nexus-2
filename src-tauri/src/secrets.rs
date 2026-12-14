@@ -43,6 +43,17 @@ mod file {
                 Err(e) => Err(err(e)),
             }
         }
+        /// What a change starts from. A damaged file would stop keys being saved for good, so it is
+        /// put aside (not thrown away) and a new one is started.
+        fn read_for_change(&self) -> CmdResult<BTreeMap<String, String>> {
+            match std::fs::read_to_string(&self.path) {
+                Ok(text) if serde_json::from_str::<BTreeMap<String, String>>(&text).is_err() => {
+                    std::fs::rename(&self.path, self.path.with_extension("damaged.json")).map_err(err)?;
+                    Ok(BTreeMap::new())
+                }
+                _ => self.read(),
+            }
+        }
         /// Written beside the file and moved over it, so a half-written file is never left behind.
         fn write(&self, keys: &BTreeMap<String, String>) -> CmdResult<()> {
             if let Some(folder) = self.path.parent() {
@@ -58,13 +69,13 @@ mod file {
         }
         pub fn set(&self, name: &str, value: &str) -> CmdResult<()> {
             let _busy = self.busy.lock().unwrap();
-            let mut keys = self.read()?;
+            let mut keys = self.read_for_change()?;
             keys.insert(name.into(), value.into());
             self.write(&keys)
         }
         pub fn delete(&self, name: &str) -> CmdResult<()> {
             let _busy = self.busy.lock().unwrap();
-            let mut keys = self.read()?;
+            let mut keys = self.read_for_change()?;
             match keys.remove(name) {
                 Some(_) => self.write(&keys),
                 None => Ok(()),
@@ -84,7 +95,8 @@ mod android {
     static STORE: OnceLock<FileStore> = OnceLock::new();
     const NOT_READY: &str = "The app is still starting";
 
-    /// `no_backup` is the folder Android leaves out of cloud backups.
+    /// Android treats this as an ordinary folder. What keeps it out of backups and phone-to-phone
+    /// transfers is the manifest (scripts/patch-android.mjs). Renaming it would lose saved keys.
     pub fn init(data_dir: &Path) {
         let _ = STORE.set(FileStore::new(data_dir.join("no_backup").join("keys.json")));
     }

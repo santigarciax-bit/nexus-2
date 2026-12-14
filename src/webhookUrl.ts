@@ -1,4 +1,4 @@
-export const HOOK_RULE = 'A web hook must use https:// (or http:// on this computer only).';
+export const HOOK_RULE = 'A web hook must use https:// (or http:// on this device only).';
 
 /** A web hook gets the text of a chat, so: https anywhere, or plain http only to this computer. */
 export function safeHookUrl(address: string) {

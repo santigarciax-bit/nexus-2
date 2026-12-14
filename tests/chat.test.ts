@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { filesThatFit, restoreDraft, isSendKey, showsSend } from '../src/chatLogic.ts';
+import { canReadAloud, filesThatFit, restoreDraft, isSendKey, showsSend } from '../src/chatLogic.ts';
 
 test('a reply is shown when you stayed on the chat that sent it', () => {
   assert.equal(showsSend({ view: 1, conv: 7 }, { view: 1, conv: 7 }), true);
@@ -34,4 +34,15 @@ test('a message that failed goes back in the box without overwriting a newer dra
   assert.equal(restoreDraft('the failed one', ''), 'the failed one');
   assert.equal(restoreDraft('the failed one', '  '), 'the failed one');
   assert.equal(restoreDraft('the failed one', 'typed since'), 'the failed one\n\ntyped since');
+});
+
+test('on a phone Return starts a new line, because the keyboard has no Shift+Enter; the send button sends', () => {
+  assert.equal(isSendKey({ key: 'Enter', shiftKey: false }, true), false);
+  assert.equal(isSendKey({ key: 'Enter', shiftKey: false }, false), true);
+});
+
+test('reading aloud is offered when there is a system voice or an OpenRouter voice', () => {
+  assert.equal(canReadAloud(true, 'windows'), true);
+  assert.equal(canReadAloud(false, 'openrouter'), true); // Android: no system voice in the web view
+  assert.equal(canReadAloud(false, 'windows'), false);
 });

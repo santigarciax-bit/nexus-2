@@ -6,6 +6,7 @@ import { MOBILE, dataUrlFile } from './device';
 function Thumb({ meta, onDelete }: { meta: ImageMeta; onDelete: () => void }) {
   const [src, setSrc] = useState('');
   const card = useRef<HTMLElement>(null);
+  const [failed, setFailed] = useState('');
   // Every picture is listed, so each one is only fetched when it comes near the screen.
   useEffect(() => {
     const load = () => { api.image(meta.id).then(setSrc).catch(() => {}); };
@@ -20,9 +21,10 @@ function Thumb({ meta, onDelete }: { meta: ImageMeta; onDelete: () => void }) {
     <div className="card-actions">
       {src && !MOBILE && <a className="button-secondary" href={src} download={`nexus-${meta.id}.png`}><Download size={14} /> Save</a>}
       {/* Phones cannot download from inside an app; iOS offers "Save Image" in its share sheet. */}
-      {src && MOBILE && typeof navigator.share === 'function' && <button className="button-secondary" onClick={() => navigator.share({ files: [dataUrlFile(src, `nexus-${meta.id}.png`)] }).catch(() => {})}><Download size={14} /> Save</button>}
+      {src && MOBILE && typeof navigator.share === 'function' && <button className="button-secondary" onClick={() => navigator.share({ files: [dataUrlFile(src, `nexus-${meta.id}.png`)] }).catch(e => { if (e?.name !== 'AbortError') setFailed('Could not open the share sheet.'); })}><Download size={14} /> Save</button>}
       <button className="icon-btn" aria-label="Delete image" onClick={onDelete}><Trash2 size={15} /></button>
     </div>
+    {failed && <small className="muted">{failed}</small>}
   </figure>;
 }
 
