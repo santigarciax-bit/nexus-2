@@ -181,7 +181,14 @@ pub static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new
 pub fn open_browser(url: &str) -> CmdResult<()> {
     use tauri_plugin_opener::OpenerExt;
     let app = APP.get().ok_or("The app is still starting")?;
-    app.opener().open_url(url, None::<&str>).map_err(|e| format!("Could not open the browser: {e}"))
+    app.opener().open_url(url, None::<&str>).map_err(|e| open_failed(url, e))
+}
+
+/// Phones open e-mail the same way as web pages, so the message has to say which one failed.
+#[cfg(any(test, mobile))]
+fn open_failed(url: &str, e: impl std::fmt::Display) -> String {
+    let what = if url.starts_with("mailto:") { "your mail app" } else { "the browser" };
+    format!("Could not open {what}: {e}")
 }
 
 #[cfg(desktop)]

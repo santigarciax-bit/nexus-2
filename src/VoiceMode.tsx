@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Mic, Play, Plus, Square, Trash2 } from 'lucide-react';
 import { api, errText } from './api';
+import { askConfirm } from './confirm';
 import { allPersonas, getSelected, loadCustom, personaVoice, saveCustom, setSelected, styleOf, type Persona } from './personas';
 import { findVoice, listenOnce, listVoices, loadTts, setTtsErrorHandler, speakAsync, stopSpeaking } from './voice';
 
@@ -83,7 +84,10 @@ export default function VoiceMode({ onChanged }: { onChanged: () => void }) {
     saveCustom([...mine, { ...draft, name: draft.name.trim().slice(0, 24), tagline: draft.tagline.trim().slice(0, 40) || 'Custom', style: draft.style.trim().slice(0, 400), custom: true }]);
     setPersonas(allPersonas()); pick(draft.id); setDraft(null);
   };
-  const removeCustom = (id: string) => { saveCustom(loadCustom().filter(p => p.id !== id)); setPersonas(allPersonas()); if (pid === id) pick('classic'); };
+  const removeCustom = async (id: string, name: string) => {
+    if (!await askConfirm(`Delete the “${name}” personality?`)) return;
+    saveCustom(loadCustom().filter(p => p.id !== id)); setPersonas(allPersonas()); if (pid === id) pick('classic');
+  };
   const sorted = [...voices].sort((a, b) => Number(/natural/i.test(b.name)) - Number(/natural/i.test(a.name)));
   const chosen = findVoice(voice)?.name ?? '';
 
@@ -105,7 +109,7 @@ export default function VoiceMode({ onChanged }: { onChanged: () => void }) {
           <b>{p.name}</b><small>{p.tagline}</small>
           <span className="persona-act">
             <span role="button" aria-label={`Preview ${p.name}`} title="Hear this voice" onClick={e => { e.stopPropagation(); preview(p); }}><Play size={12} /></span>
-            {p.custom && <span role="button" aria-label={`Delete ${p.name}`} title="Delete" onClick={e => { e.stopPropagation(); removeCustom(p.id); }}><Trash2 size={12} /></span>}
+            {p.custom && <span role="button" aria-label={`Delete ${p.name}`} title="Delete" onClick={e => { e.stopPropagation(); removeCustom(p.id, p.name); }}><Trash2 size={12} /></span>}
           </span>
         </button>)}
         <button className="persona add" onClick={() => setDraft({ id: 'c' + Date.now(), name: '', tagline: '', style: '', gender: 'any', rate: 1, pitch: 1, custom: true })}><Plus size={14} /> New personality</button>
@@ -124,8 +128,8 @@ export default function VoiceMode({ onChanged }: { onChanged: () => void }) {
       <small className="muted">A personality changes how the AI talks and, with system voices, how it sounds (voice type, speed, pitch). With an OpenRouter voice, only the speaking style changes.</small>
     </section>
     <div className="voice-opts">
-      <label>Default voice <select value={chosen} onChange={e => { setVoice(e.target.value); localStorage.setItem('nexus-voice', e.target.value); }}>
-        {sorted.map(v => <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>)}</select></label>
+      {sorted.length > 0 && <label>Default voice <select value={chosen} onChange={e => { setVoice(e.target.value); localStorage.setItem('nexus-voice', e.target.value); }}>
+        {sorted.map(v => <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>)}</select></label>}
       <button className="button-secondary" onClick={() => { stop(); conv.current = null; setLog([]); }}>New conversation</button>
     </div>
     <section className="panel list-panel voice-log">

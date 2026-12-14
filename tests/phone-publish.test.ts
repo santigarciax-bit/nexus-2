@@ -34,3 +34,15 @@ test('only the publishing job may change the repository', () => {
   assert.equal(workflow.match(/contents: write/g)?.length, 1);
   assert.match(job('publish'), /contents: write/);
 });
+
+test('publishing makes the download release if it is missing and retries a failed upload', () => {
+  assert.match(job('publish'), /gh release view phones [^\n]*\|\| gh release create phones [^\n]*--prerelease/);
+  assert.match(job('publish'), /for attempt in 1 2 3; do\s+gh release upload phones [^\n]*--clobber && break/);
+});
+
+test('a half-filled set of signing secrets stops the Android build before the long part', () => {
+  const android = job('android');
+  const check = android.indexOf('Set all three signing secrets, or none');
+  assert.ok(check > 0, 'no check');
+  assert.ok(check < android.indexOf('npx tauri android build'), 'checked too late');
+});

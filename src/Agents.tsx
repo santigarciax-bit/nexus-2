@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api, errText, PROVIDERS, providerName, type Agent } from './api';
+import { askConfirm } from './confirm';
 
 const blank = { id: null as number | null, name: '', role: '', instructions: '', provider: 'auto' };
 
@@ -17,7 +18,7 @@ export default function Agents({ onChat }: { onChat: (id: number) => void }) {
     try { await api.saveAgent(form); setForm(null); setError(''); refresh(); } catch (err) { setError(errText(err)); }
   }
   async function remove(a: Agent) {
-    if (!window.confirm(`Delete agent “${a.name}”? Its past chats are kept.`)) return;
+    if (!await askConfirm(`Delete agent “${a.name}”? Its past chats are kept.`)) return;
     api.deleteAgent(a.id).then(refresh).catch(e => setError(errText(e)));
   }
 

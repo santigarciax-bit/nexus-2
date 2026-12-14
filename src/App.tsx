@@ -15,6 +15,8 @@ import UpdateBanner from './UpdateBanner';
 import Feedback from './Feedback';
 import RemoteMenu from './RemoteMenu';
 import { MOBILE } from './device';
+import ConfirmBox from './ConfirmBox';
+import { useBack } from './useBack';
 
 const nav = [['Command center', LayoutDashboard], ['Conversations', MessageSquare], ['Missions', ListTodo], ['Agents', Bot], ['Knowledge base', Database], ['Voice', AudioLines], ['Images', ImageIcon], ['Plug-ins', Blocks], ['Settings', Settings2]] as const;
 type Page = typeof nav[number][0];
@@ -36,6 +38,9 @@ export default function App() {
   // Phones and narrow tablets show the sidebar as a slide-out menu.
   const [menu, setMenu] = useState(false);
   useEffect(() => setMenu(false), [page]);
+  useBack(page !== 'Command center', () => setPage('Command center'));
+  useBack(menu, () => setMenu(false));
+  useBack(feedback, () => setFeedback(false));
   const [error, setError] = useState('');
 
   const refresh = useCallback(() => {
@@ -57,6 +62,7 @@ export default function App() {
     <div className="side-bottom"><button className="nav-item feedback-btn" onClick={() => { setFeedback(true); setMenu(false); }}><MessageSquarePlus size={17} />Feedback</button>{!MOBILE && <RemoteMenu />}<div className="secure-note"><ShieldCheck size={16} /><div><b>Private by design</b><small>Keys live in {VAULT}</small></div></div></div>
   </aside><main className="main">
     <UpdateBanner />
+    <ConfirmBox />
     {feedback && <Feedback onClose={() => setFeedback(false)} />}
     <header className="topbar">{MOBILE && <button className="icon-btn menu-btn" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(open => !open)}><Menu size={18} /></button>}<div className="crumb"><span>Workspace</span><span className="slash">/</span><b>{page}</b></div>
       <div className="top-actions"><div className={'system-pill' + (status.ready ? '' : ' off')}><i />{status.pill}</div></div></header>

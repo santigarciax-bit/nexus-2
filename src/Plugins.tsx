@@ -4,6 +4,8 @@ import { api, errText, type Plugin } from './api';
 import { MOBILE } from './device';
 import { HOOK_RULE, safeHookUrl } from './webhookUrl';
 import Connectors from './Connectors';
+import { askConfirm } from './confirm';
+import { useBack } from './useBack';
 
 type Draft = { id: number | null; name: string; command: string; description: string; kind: string; target: string };
 const blank: Draft = { id: null, name: '', command: '', description: '', kind: 'prompt', target: '' };
@@ -36,6 +38,8 @@ export default function Plugins() {
   const [form, setForm] = useState<Draft | null>(null);
   const [detail, setDetail] = useState<(Draft & { category?: string }) | null>(null);
   const [error, setError] = useState('');
+  useBack(detail !== null, () => setDetail(null));
+  useBack(form !== null, () => setForm(null));
   const file = useRef<HTMLInputElement>(null);
   const refresh = () => api.plugins().then(setItems).catch(e => setError(errText(e)));
   useEffect(() => { refresh(); }, []);
@@ -67,7 +71,10 @@ export default function Plugins() {
       const list = JSON.parse(await f.text());
       if (!Array.isArray(list) || list.length > 50) throw new Error('Expected a list of up to 50 plug-ins');
       const hooks = list.filter((p: { kind?: string }) => p.kind === 'webhook');
-      if (hooks.length && !window.confirm(`This file contains ${hooks.length} web-hook plug-in(s). They send your message text to the URLs inside. Only import files you trust. Continue?`)) return;
+      if (hooks.length && !await askConfirm(`This file contains ${hooks.length} web-hook plug-in(s). They send your message text to the URLs inside. Only import files you trust. Continue?`, 'Import')) {
+        if (file.current) file.current.value = '';
+        return;
+      }
       const problems: string[] = [];
       for (const p of list) {
         if (p.kind === 'webhook' && !safeHookUrl(String(p.target ?? ''))) { problems.push(`/${p.command}: ${HOOK_RULE}`); continue; }
@@ -155,7 +162,7 @@ export default function Plugins() {
           <div className="form-row">
             {have ? <>
               <button className="button-secondary" onClick={() => { setForm({ id: have.id, name: have.name, command: have.command, description: have.description, kind: have.kind, target: have.target }); setDetail(null); setTab('installed'); }}><Pencil size={14} /> Edit</button>
-              <button className="button-secondary" onClick={() => window.confirm(`Remove /${have.command}?`) && api.deletePlugin(have.id).then(() => { setDetail(null); refresh(); })}><Trash2 size={14} /> Remove</button>
+              <button className="button-secondary" onClick={async () => { if (await askConfirm(`Remove /${have.command}?`, 'Remove')) api.deletePlugin(have.id).then(() => { setDetail(null); refresh(); }); }}><Trash2 size={14} /> Remove</button>
             </> : <button className="button-secondary" onClick={() => add(detail).then(() => setDetail(null))}><Plus size={14} /> Add plug-in</button>}
           </div>
         </div>
