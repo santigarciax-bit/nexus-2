@@ -18,11 +18,11 @@
     <button class="nav-item selected" data-view="home"><span class="nav-icon">⌂</span>Command center</button>
     <button class="nav-item" data-view="chat"><span class="nav-icon">▤</span>Conversations</button>
     <button class="nav-item" data-view="missions" data-soon="true" disabled><span class="nav-icon">☷</span>Missions<span class="soon">APP</span></button>
-    <button class="nav-item" data-view="agents" data-soon="true"><span class="nav-icon">♙</span>Agents<span class="soon">APP</span></button>
-    <button class="nav-item" data-view="knowledge" data-soon="true"><span class="nav-icon">▣</span>Knowledge base<span class="soon">APP</span></button>
-    <button class="nav-item" data-view="voice" data-soon="true"><span class="nav-icon">◖</span>Voice<span class="soon">APP</span></button>
-    <button class="nav-item" data-view="images" data-soon="true"><span class="nav-icon">▧</span>Images<span class="soon">APP</span></button>
-    <button class="nav-item" data-view="plugins" data-soon="true"><span class="nav-icon">⊞</span>Plug-ins<span class="soon">APP</span></button>
+    <button class="nav-item" data-view="agents" data-soon="true" disabled><span class="nav-icon">♙</span>Agents<span class="soon">APP</span></button>
+    <button class="nav-item" data-view="knowledge" data-soon="true" disabled><span class="nav-icon">▣</span>Knowledge base<span class="soon">APP</span></button>
+    <button class="nav-item" data-view="voice" data-soon="true" disabled><span class="nav-icon">◖</span>Voice<span class="soon">APP</span></button>
+    <button class="nav-item" data-view="images" data-soon="true" disabled><span class="nav-icon">▧</span>Images<span class="soon">APP</span></button>
+    <button class="nav-item" data-view="plugins" data-soon="true" disabled><span class="nav-icon">⊞</span>Plug-ins<span class="soon">APP</span></button>
     <button class="nav-item" data-view="settings"><span class="nav-icon">⚙</span>Settings</button>
   </nav>
   <div class="side-bottom">
@@ -63,7 +63,7 @@
     <section id="chat-view" class="view" hidden>
       <div class="page-head"><div><div class="eyebrow">YOUR WORKSPACE</div><h1 class="page-title">Conversations</h1><p class="page-subtitle">Ideas, questions, and plans in one place.</p></div></div>
       <div class="chat-layout">
-        <div class="chat-list"><button class="button-secondary" id="new-chat"><span>＋</span> New chat</button><div class="chat-list-label">RECENT</div><div id="thread-list"></div></div>
+        <div class="chat-list"><div id="thread-list"></div></div>
         <div class="chat-main">
           <div class="chat-head"><span><i class="live-dot"></i> N.E.X.U.S. <small id="chat-model-label">· openrouter/free</small></span><button class="small-setting" data-open-settings>⚙ Model settings</button></div>
           <div id="messages" class="chat-scroll" aria-live="polite"></div><div class="notice" id="notice" role="status"></div>
