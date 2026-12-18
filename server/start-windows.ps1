@@ -1,4 +1,4 @@
-# Run the N.E.X.U.S. Twilio server on Windows startup via Task Scheduler.
+# Run the N.E.X.U.S. chat server on Windows startup via Task Scheduler.
 # Open Task Scheduler → Create Basic Task → Trigger: At log on → Action: Start a program
 #   Program: powershell.exe
 #   Arguments: -WindowStyle Hidden -File "C:\path\to\nexus-project\server\start-windows.ps1"

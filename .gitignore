@@ -10,3 +10,5 @@ tsconfig.tsbuildinfo
 src-tauri/oauth.local.json
 server/nexus-server.local.json
 server/conversations.json
+
+.wrangler/

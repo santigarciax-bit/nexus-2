@@ -15,7 +15,7 @@ import UpdateBanner from './UpdateBanner';
 import Feedback from './Feedback';
 import RemoteMenu from './RemoteMenu';
 import { MOBILE } from './device';
-import { WEB } from './platform';
+import { WEB, WEB_MODEL } from './platform';
 import ConfirmBox from './ConfirmBox';
 import { useBack } from './useBack';
 
@@ -53,7 +53,7 @@ export default function App() {
 
   function submit(e: React.FormEvent) { e.preventDefault(); if (prompt.trim()) { setPending(prompt.trim()); setPrompt(''); setPage('Conversations'); } }
   const connected = PROVIDERS.filter(p => keys[p.id]);
-  const status = systemStatus(basic ? 'basic' : 'advanced', signedIn, connected.length, WEB);
+  const status = systemStatus(basic ? 'basic' : 'advanced', signedIn, connected.length, WEB, WEB_MODEL);
   const date = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date()).toUpperCase();
 
   return <div className={'app-shell' + (menu ? ' menu-open' : '')}>{menu && <div className="menu-shade" onClick={() => setMenu(false)} />}<aside className="sidebar">

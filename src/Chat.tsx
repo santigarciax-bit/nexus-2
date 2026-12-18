@@ -7,6 +7,8 @@ import { HOOK_RULE, safeHookUrl } from './webhookUrl';
 import ReplyText from './ReplyText';
 import { canReadHere, loadTts, setTtsErrorHandler, speak, startRecording, stopSpeaking } from './voice';
 import { MOBILE } from './device';
+import { WEB } from './platform';
+import AtomPicker from './AtomPicker';
 
 /** A picture from the chat, fetched when it scrolls into use. */
 function Picture({ a }: { a: AttachmentMeta }) {
@@ -184,7 +186,7 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
       </div>}
       {!!pending.length && <div className="att-pending">{pending.map((p, i) => <span key={i} className="att-chip">{p.preview ? <img src={p.preview} alt="" /> : <FileText size={14} />}<em>{p.name}</em><button type="button" aria-label={`Remove ${p.name}`} onClick={() => setPending(cur => cur.filter((_, j) => j !== i))}><X size={12} /></button></span>)}</div>}
       <form className="prompt-box chat-input" onSubmit={send}>
-        {basic ? <span className="mode-tag" title="Change in Settings">Basic</span> : <select value={provider} onChange={e => setProvider(e.target.value)} aria-label="Provider">
+        {basic ? (WEB ? <AtomPicker /> : <span className="mode-tag" title="Change in Settings">Basic</span>) : <select value={provider} onChange={e => setProvider(e.target.value)} aria-label="Provider">
           <option value="auto">Auto (fallback)</option>
           {PROVIDERS.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>}

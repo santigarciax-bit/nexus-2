@@ -1,0 +1,11 @@
+name = "atom-1-bigbang"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+# Cloudflare's own free AI pool: the backup when OpenRouter's free models are capped (or have no key).
+[ai]
+binding = "AI"
+
+# The Atom 1 models (src/models.ts) are only the free ":free" models on OpenRouter; nothing paid is called.
+# Optional, from openrouter.ai/keys:   npx wrangler secret put AI_API_KEY
+# Optional, for reliable web search:   npx wrangler secret put TAVILY_KEY

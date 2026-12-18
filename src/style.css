@@ -197,3 +197,30 @@ html.mobile .content{padding-left:max(14px,env(safe-area-inset-left));padding-ri
 @media (max-height:520px){
 html.mobile .chat-layout:has(textarea:focus) .chat-list,html.mobile .chat-layout:has(textarea:focus) .chat-head{display:none}
 }
+
+/* Web citations: a chip beside the sentence, and the source list under the reply */
+.md a.cite{display:inline-block;margin:0 1px 0 4px;padding:0 7px;border-radius:999px;background:#1d2230;border:1px solid #2b2f40;color:#c1aaff;font-size:11px;line-height:18px;text-decoration:none;vertical-align:1px;white-space:nowrap}
+.md a.cite:hover,.md a.cite:focus-visible{background:#2a2f40;border-color:#c1aaff;color:#fff;outline:none}
+.md .sources{margin-top:12px;padding-top:10px;border-top:1px solid #1d2230;display:flex;flex-direction:column;gap:5px}
+.md .sources-label{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#7c8497}
+.md a.source{display:flex;gap:9px;align-items:baseline;padding:6px 9px;border-radius:8px;background:#0e121b;border:1px solid #1d2230;text-decoration:none;color:#c4c8d4;font-size:12px;min-width:0}
+.md a.source:hover,.md a.source:focus-visible{border-color:#c1aaff;outline:none}
+.md a.source .source-site{color:#c1aaff;flex:none}
+.md a.source .source-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.md a.cite,.md a.source{align-items:center}
+.md a.cite{display:inline-flex;gap:5px;vertical-align:middle;padding-left:4px}
+.md img.logo{width:14px;height:14px;border-radius:4px;flex:none;background:#fff}
+
+.auth-screen{min-height:100vh;display:grid;place-items:center;padding:20px}
+.auth-card{width:min(360px,calc(100vw - 40px));display:flex;flex-direction:column;gap:12px;padding:28px}
+.auth-card h1{margin:0;font:700 22px 'Space Grotesk';letter-spacing:5px;text-align:center}
+.auth-card p{margin:0;text-align:center;color:#8d94a6;font-size:13px}
+.auth-card label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#9299aa}
+.auth-card input{background:#0d0f19;border:1px solid #35314a;border-radius:8px;color:#e7e9f1;padding:10px 12px;font-size:14px}
+.auth-card input:focus{outline:2px solid #8d64ec;outline-offset:1px}
+.auth-card .conn-signin{padding:11px;font-size:13px}
+.auth-card small{color:#737b8e;font-size:11px;text-align:center}
+.mobile body,html.mobile body{min-width:0}
+.auth-code{display:block;text-align:center;font:600 15px 'DM Mono',monospace;letter-spacing:1px;background:#0d0f19;border:1px dashed #6d55a1;border-radius:8px;padding:12px;user-select:all;word-break:break-all}
+/* The dashboard card's decorative grid must not swallow clicks (it covered "Open Settings" on narrow screens). */
+.hero:before{pointer-events:none}

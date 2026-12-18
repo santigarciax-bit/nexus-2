@@ -1,5 +1,5 @@
 /**
- * AI call for the Twilio server.
+ * AI call for the chat server.
  * Basic mode: free pollinations.ai (no key). Advanced: OpenRouter (key in config).
  */
 import type { Turn } from './conversations.ts';
@@ -21,14 +21,20 @@ export async function ask(turns: Turn[], cfg: Config): Promise<string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (cfg.openrouterKey) headers['Authorization'] = `Bearer ${cfg.openrouterKey}`;
 
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const res = await fetch(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(25000) });
-      if (!res.ok) { if (attempt === 0) continue; throw new Error(`AI ${res.status}`); }
+      if (!res.ok) {
+        // Free tier allows 1 reply per ~45s: wait out the stated retry window
+        const wait = res.status === 402 ? Number((await res.text()).match(/Retry after (\d+)s/)?.[1]) : NaN;
+        if (wait > 0 && wait <= 50 && attempt < 2) { await new Promise(r => setTimeout(r, (wait + 1) * 1000)); continue; }
+        if (attempt === 0) continue;
+        throw new Error(`AI ${res.status}`);
+      }
       const json = await res.json() as { choices?: { message?: { content?: string } }[] };
       return json.choices?.[0]?.message?.content?.trim() ?? 'Sorry, I had trouble answering. Try again.';
     } catch (err) {
-      if (attempt === 1) throw err;
+      if (attempt === 2) throw err;
     }
   }
   return 'Sorry, I had trouble answering. Try again.';

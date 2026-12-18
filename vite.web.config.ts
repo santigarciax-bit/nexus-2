@@ -10,6 +10,7 @@ export default defineConfig({
   publicDir: 'public-web',
   define: {
     __NEXUS_WEB__: JSON.stringify(true),
+    __ATOM_URL__: JSON.stringify(process.env.ATOM_URL ?? ''),
     __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? '0.0.0'),
   },
   resolve: {

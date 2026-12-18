@@ -1,4 +1,5 @@
 import { listVoices } from './voice';
+import { prefs } from './userPrefs';
 
 export type Persona = { id: string; name: string; tagline: string; style: string; gender: 'any' | 'male' | 'female'; rate: number; pitch: number; voice?: string; custom?: boolean };
 
@@ -13,16 +14,18 @@ export const BUILTIN: Persona[] = [
 ];
 
 const KEY = 'nexus-personas', SEL = 'nexus-persona';
+/** What an account takes over from before there were accounts. */
+export const PERSONA_KEYS = [KEY, SEL];
 export function loadCustom(): Persona[] {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    const v = JSON.parse(prefs.getItem(KEY) ?? '[]');
     return Array.isArray(v) ? v.filter(p => p && typeof p.id === 'string' && typeof p.name === 'string').slice(0, 20).map(p => ({ ...p, custom: true })) : [];
   } catch { return []; }
 }
-export const saveCustom = (list: Persona[]) => localStorage.setItem(KEY, JSON.stringify(list.slice(0, 20)));
+export const saveCustom = (list: Persona[]) => prefs.setItem(KEY, JSON.stringify(list.slice(0, 20)));
 export const allPersonas = () => [...BUILTIN, ...loadCustom()];
-export const getSelected = () => localStorage.getItem(SEL) ?? 'classic';
-export const setSelected = (id: string) => localStorage.setItem(SEL, id);
+export const getSelected = () => prefs.getItem(SEL) ?? 'classic';
+export const setSelected = (id: string) => prefs.setItem(SEL, id);
 
 const MALE = /guy|davis|david|mark|ryan|christopher|eric|roger|steffan|andrew|brian|james|george|richard|male/i;
 const FEMALE = /aria|jenny|zira|michelle|emma|ava|sonia|libby|natasha|clara|hazel|susan|heera|female/i;

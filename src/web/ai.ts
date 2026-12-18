@@ -7,6 +7,10 @@ export const OPENROUTER_URL = 'https://openrouter.ai/api/v1';
 /** Basic mode: a free public service that needs no key. Anything sent to it leaves the device. */
 export const FREE_URL = 'https://text.pollinations.ai/openai';
 const FREE_MODEL = 'openai';
+
+declare const __ATOM_URL__: string;
+/** Atom 1 BigBang, the N.E.X.U.S. model with web search. Empty until its Worker is deployed and the build sets ATOM_URL. */
+export const ATOM_URL: string = (typeof __ATOM_URL__ !== 'undefined' ? __ATOM_URL__ : '').replace(/\/$/, '');
 // The free service refuses more than 16,000 characters, counting the whole list of messages.
 const FREE_LIMIT = 14_500;
 const CUT = '\n[…cut short to fit the free AI]';
@@ -96,7 +100,28 @@ export function fitFree(system: string, history: Turn[]) {
   return [head, ...messages];
 }
 
+export const ATOM_MODEL_KEY = 'nexus_atom_model';
+export interface AtomInfo { id: string; name: string; blurb: string; vision: boolean }
+
+export async function atomModels(fetch: Fetch): Promise<AtomInfo[]> {
+  const resp = await request(fetch, `${ATOM_URL}/v1/models`, {}, 15_000);
+  const body = await readJson(resp);
+  if (!resp.ok || !Array.isArray(body?.models)) throw new Error('could not load the Atom models');
+  return body.models;
+}
+
+async function atom(fetch: Fetch, system: string, history: Turn[]) {
+  const model = typeof localStorage !== 'undefined' ? localStorage.getItem(ATOM_MODEL_KEY) ?? undefined : undefined;
+  const resp = await request(fetch, `${ATOM_URL}/v1/chat/completions`, post({ messages: fitFree(system, history), model }), 60_000);
+  const body = await readJson(resp);
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${short(body?.error?.message ?? 'request failed')}`);
+  return answer(body);
+}
+
 export async function free(fetch: Fetch, system: string, history: Turn[], wait: (ms: number) => Promise<void>) {
+  if (ATOM_URL) {
+    try { return await atom(fetch, system, history); } catch { /* fall back to the public free AI below */ }
+  }
   const messages = fitFree(system, history);
   for (let attempt = 0; ; attempt++) {
     const resp = await request(fetch, FREE_URL, post({ model: FREE_MODEL, messages }));

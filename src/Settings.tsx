@@ -1,3 +1,4 @@
+import { AccountPanel } from './AuthGate';
 import { useEffect, useState } from 'react';
 import { api, errText, PROVIDERS, type ProviderId } from './api';
 import { MOBILE } from './device';
@@ -36,6 +37,7 @@ export default function Settings({ onChanged }: { onChanged: () => void }) {
 
   return <div className="page">
     <h1 className="page-title">Settings</h1>
+    <AccountPanel />
     {MOBILE ? <p className="muted">Phones and tablets use your own API keys. Basic mode, which needs no key, is only on computers.</p>
     : <div className="mode-pick">
       {([['basic', 'Basic', 'No keys. Just sign in and chat.'], ['advanced', 'Advanced', 'Use your own API keys and models.']] as const).map(([id, name, hint]) =>

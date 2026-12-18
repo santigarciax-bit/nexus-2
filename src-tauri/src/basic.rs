@@ -35,6 +35,8 @@ fn window(app: &AppHandle) -> CmdResult<WebviewWindow> {
         .inner_size(900.0, 780.0)
         .visible(false)
         .initialization_script(QUIET)
+        // The website's sign-in stays with the first account; others must not inherit it.
+        .incognito(crate::later_account(app))
         .build()
         .map_err(err)
 }

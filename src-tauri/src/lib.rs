@@ -16,6 +16,9 @@ mod basic;
 mod feedback;
 mod connectors;
 mod secrets;
+mod vault;
+#[cfg(test)]
+mod vault_tests;
 #[cfg(desktop)]
 mod updates;
 #[cfg(mobile)]
@@ -60,9 +63,103 @@ fn allow_media(app: &tauri::App) {
 const DEFAULT_SETTINGS: &str = include_str!("../defaults.settings.json");
 const DEFAULT_KEYS: &str = include_str!(concat!(env!("OUT_DIR"), "/defaults.keys.json"));
 
+/// The released app's identifier. A debug build given another one is a test copy.
+const IDENTIFIER: &str = "dev.nexus.desktop";
+
+/// Where an account's keys and tokens are kept: the first account has the ones saved before there
+/// were accounts. A test copy never sees the real app's.
+fn key_scope(identifier: &str, id: &str, first: bool) -> String {
+    let test = if test_copy(identifier) { format!("{identifier}/") } else { String::new() };
+    let account = if first { String::new() } else { format!("account-{id}/") };
+    test + &account
+}
+
+fn test_copy(identifier: &str) -> bool {
+    cfg!(debug_assertions) && !cfg!(mobile) && identifier != IDENTIFIER
+}
+
+/// The account that is signed in, if any. Until then the database is empty and has no tables.
+#[derive(Default)]
+struct SignedIn(Mutex<Option<vault::Open>>);
+
+/// True for every account but the first; such accounts get a web view that keeps nothing.
+#[cfg(desktop)]
+fn later_account(app: &tauri::AppHandle) -> bool {
+    app.state::<SignedIn>().0.lock().unwrap().as_ref().is_some_and(|a| !a.first())
+}
+
+/// Writes the signed-in account's database out if it changed.
+fn flush(app: &tauri::AppHandle) -> CmdResult<()> {
+    let signed_in = app.state::<SignedIn>();
+    let mut account = signed_in.0.lock().unwrap();
+    let Some(account) = account.as_mut() else { return Ok(()) };
+    let state = app.state::<AppState>();
+    let db = state.db.lock().unwrap();
+    vault::save_if_changed(account, &db).map(|_| ())
+}
+
+#[tauri::command]
+fn accounts_load(state: State<AppState>) -> CmdResult<String> {
+    vault::read_accounts(&state.data_dir)
+}
+
+#[tauri::command]
+fn accounts_save(state: State<AppState>, text: String) -> CmdResult<()> {
+    vault::write_accounts(&state.data_dir, &text)
+}
+
+/// Called once the sign-in screen has unlocked the account's key.
+#[tauri::command]
+fn open_account(app: tauri::AppHandle, id: String, key: Vec<u8>, first: bool) -> CmdResult<()> {
+    let signed_in = app.state::<SignedIn>();
+    let mut current = signed_in.0.lock().unwrap();
+    if let Some(account) = current.as_ref() {
+        return if account.is(&id, &key) { Ok(()) } else { Err("Close and reopen N.E.X.U.S. to switch accounts".into()) };
+    }
+    let state = app.state::<AppState>();
+    let (mut account, db) = vault::open(&state.data_dir, &id, &key, first)?;
+    init_db(&db).map_err(err)?;
+    let identifier = app.config().identifier.clone();
+    secrets::open_account(&id, &key, first)?;
+    secrets::set_scope(key_scope(&identifier, &id, first));
+    seed_defaults(&db, !test_copy(&identifier));
+    vault::save(&mut account, &db)?;
+    *state.db.lock().unwrap() = db;
+    *current = Some(account);
+    Ok(())
+}
+
+/// Sign out. The app starts again, so nothing belonging to this account carries into the next.
+#[tauri::command]
+fn close_account(app: tauri::AppHandle) -> CmdResult<()> {
+    flush(&app)?;
+    #[cfg(desktop)]
+    {
+        app.restart()
+    }
+    #[cfg(mobile)]
+    {
+        app.exit(0);
+        Ok(())
+    }
+}
+
+/// Small choices the screen keeps for each account (custom personas).
+#[tauri::command]
+fn prefs_load(state: State<AppState>) -> String {
+    read_setting(&state.db.lock().unwrap(), "account_prefs")
+}
+
+#[tauri::command]
+fn prefs_save(state: State<AppState>, text: String) -> CmdResult<()> {
+    let db = state.db.lock().unwrap();
+    db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('account_prefs',?1)", [text]).map_err(err)?;
+    Ok(())
+}
+
 /// First run only: fills in the built-in settings (never overwriting existing ones) and any keys
 /// bundled into this build (only when the credential isn't already stored).
-fn seed_defaults(db: &Connection) {
+fn seed_defaults(db: &Connection, bundled_keys: bool) {
     if db.query_row("SELECT 1 FROM settings WHERE key='defaults_applied'", [], |_| Ok(())).is_ok() {
         return;
     }
@@ -73,7 +170,7 @@ fn seed_defaults(db: &Connection) {
             }
         }
     }
-    if let Ok(Value::Object(m)) = serde_json::from_str::<Value>(DEFAULT_KEYS) {
+    if let (true, Ok(Value::Object(m))) = (bundled_keys, serde_json::from_str::<Value>(DEFAULT_KEYS)) {
         for (name, v) in m {
             let key = v.as_str().unwrap_or("").trim().to_string();
             if (PROVIDERS.contains(&name.as_str()) || name == "image") && !key.is_empty() && get_key(&name).is_none() {
@@ -1863,12 +1960,12 @@ pub fn run() {
             secrets::init(&dir);
             #[cfg(mobile)]
             let _ = connectors::APP.set(app.handle().clone());
-            let db = Connection::open(dir.join("nexus.db"))?;
-            init_db(&db)?;
+            // Locked until someone signs in: `open_account` puts their database here.
+            let db = Connection::open_in_memory()?;
             let mut sys = System::new();
             sys.refresh_cpu_usage();
-            seed_defaults(&db);
             app.manage(basic::Relay::default());
+            app.manage(SignedIn::default());
             app.manage(AppState {
                 db: Mutex::new(db),
                 sys: Mutex::new(sys),
@@ -1877,6 +1974,13 @@ pub fn run() {
             });
             #[cfg(target_os = "linux")]
             allow_media(app);
+            let handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_secs(1));
+                if let Err(e) = flush(&handle) {
+                    eprintln!("Could not save: {e}");
+                }
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1886,11 +1990,15 @@ pub fn run() {
                     api.prevent_close();
                     let _ = window.hide();
                 } else {
+                    if let Err(e) = flush(window.app_handle()) {
+                        eprintln!("Could not save: {e}");
+                    }
                     window.app_handle().exit(0);
                 }
             }
         })
         .invoke_handler(tauri::generate_handler![
+            accounts_load, accounts_save, open_account, close_account, prefs_load, prefs_save,
             basic::basic_status,
             feedback::open_test_machines, feedback::remote_password_request, feedback::remote_password_address, feedback::feedback_address,
             feedback::feedback_send,
