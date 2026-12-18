@@ -1,1 +1,0 @@
-const s="A web hook must use https:// (or http:// on this device only).";function e(o){try{const t=new URL(o);return t.username||t.password?!1:t.protocol==="https:"||t.protocol==="http:"&&(t.hostname==="localhost"||t.hostname==="127.0.0.1")}catch{return!1}}export{s as H,e as s};

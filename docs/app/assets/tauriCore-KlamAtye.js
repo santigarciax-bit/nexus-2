@@ -1,1 +1,0 @@
-let s=null;function t(n){s=n}const i=(n,e)=>{if(!s)throw new Error("N.E.X.U.S. engine is still starting up");return s(n,e)};class o{onmessage=null;constructor(){}send(e){this.onmessage?.(e)}}export{o as Channel,t as initWebEngine,i as invoke};
