@@ -20,7 +20,7 @@ export type Keys = Record<string, string>;
 
 export const PROVIDERS = ['nexai', 'openrouter', 'custom1', 'custom2'] as const;
 export const KNOWN_SETTINGS = [
-  'mode', 'connectors_auto', 'google_client_id', 'tts_rate', 'tts_source', 'tts_model', 'tts_voice', 'model_openrouter', 'order',
+  'connectors_auto', 'google_client_id', 'tts_rate', 'tts_source', 'tts_model', 'tts_voice', 'model_openrouter', 'order',
   'cloud_url', 'img_mode', 'img_url', 'img_model', 'stt_source', 'stt_model', 'url_custom1', 'model_custom1', 'url_custom2', 'model_custom2',
 ];
 const DEFAULTS: Record<string, string> = {
@@ -129,5 +129,4 @@ export function importPocket(db: Db, keys: Keys, read: (key: string) => string |
   }
   if (Array.isArray(s.order)) put('order', s.order.map((p: string) => p === 'cloud' ? 'nexai' : p).filter((p: string) => (PROVIDERS as readonly string[]).includes(p)).join(','));
   // The old app said "advanced" even before any key was added, so that alone is not a choice.
-  if (s.mode === 'basic' || (s.mode === 'advanced' && Object.keys(keys).some(k => (PROVIDERS as readonly string[]).includes(k)))) db.settings.mode = s.mode;
 }

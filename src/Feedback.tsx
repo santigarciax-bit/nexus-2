@@ -13,19 +13,17 @@ export default function Feedback({ onClose }: { onClose: () => void }) {
   const [withInfo, setWithInfo] = useState(true);
   const [address, setAddress] = useState('');
   const [version, setVersion] = useState('');
-  const [mode, setMode] = useState('');
   const [note, setNote] = useState('');
 
   useEffect(() => {
     api.feedbackAddress().then(setAddress).catch(() => {});
     getVersion().then(setVersion).catch(() => {});
-    api.getSettings().then(s => setMode(s.mode ?? '')).catch(() => {});
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
   }, []);
 
-  const info = `\n\n---\nN.E.X.U.S. ${version}${mode ? ` · ${mode} mode` : ''} · ${navigator.userAgent.match(/\(([^)]*)\)/)?.[1] ?? navigator.platform}`;
+  const info = `\n\n---\nN.E.X.U.S. ${version} · ${navigator.userAgent.match(/\(([^)]*)\)/)?.[1] ?? navigator.platform}`;
   const subject = `N.E.X.U.S. feedback: ${kind}`;
   const body = text.trim() + (withInfo ? info : '');
   const mail = fitForEmail(text.trim(), withInfo ? info : '');

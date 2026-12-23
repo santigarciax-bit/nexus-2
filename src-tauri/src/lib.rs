@@ -8,15 +8,18 @@ use sysinfo::Disks;
 use sysinfo::System;
 use tauri::{Manager, State};
 
-#[cfg(desktop)]
-mod basic;
-#[cfg(mobile)]
-#[path = "basic_mobile.rs"]
-mod basic;
 mod feedback;
 mod connectors;
 mod secrets;
 mod vault;
+mod agent;
+mod folder;
+mod job;
+#[cfg(windows)]
+mod computer;
+#[cfg(test)]
+mod agent_tests;
+#[cfg(test)]
 #[cfg(test)]
 mod vault_tests;
 #[cfg(desktop)]
@@ -31,10 +34,12 @@ mod tests;
 const SERVICE: &str = "nexus-2-desktop";
 const PROVIDERS: [&str; 4] = ["nexai", "openrouter", "custom1", "custom2"];
 const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1";
-const KNOWN_SETTINGS: [&str; 19] = [
-    "mode",
+/// Atom 1, the N.E.X.U.S. models with web search: the only AI that answers. Needs no key.
+const ATOM_URL: &str = "https://atom-1-bigbang.santi-garciax-a2c.workers.dev/v1";
+const KNOWN_SETTINGS: [&str; 20] = [
+    "model_atom",
     "connectors_auto", "google_client_id",
-    "tts_rate", "tts_source", "tts_model", "tts_voice", "model_openrouter", "order", "cloud_url", "img_mode", "img_url", "img_model", "stt_source", "stt_model",
+    "tts_rate", "tts_source", "tts_model", "tts_voice", "model_openrouter", "order", "cloud_url", "img_mode", "img_url", "img_model", "stt_source", "stt_model", "atom_folder",
     "url_custom1", "model_custom1", "url_custom2", "model_custom2",
 ];
 fn is_custom(p: &str) -> bool {
@@ -78,15 +83,17 @@ fn test_copy(identifier: &str) -> bool {
     cfg!(debug_assertions) && !cfg!(mobile) && identifier != IDENTIFIER
 }
 
+/// Every name a key or token is stored under, so a deleted account leaves none behind.
+fn account_key_names() -> Vec<String> {
+    let mut names: Vec<String> = PROVIDERS.iter().map(|p| p.to_string()).collect();
+    names.push("image".into());
+    names.extend(connectors::key_names());
+    names
+}
+
 /// The account that is signed in, if any. Until then the database is empty and has no tables.
 #[derive(Default)]
 struct SignedIn(Mutex<Option<vault::Open>>);
-
-/// True for every account but the first; such accounts get a web view that keeps nothing.
-#[cfg(desktop)]
-fn later_account(app: &tauri::AppHandle) -> bool {
-    app.state::<SignedIn>().0.lock().unwrap().as_ref().is_some_and(|a| !a.first())
-}
 
 /// Writes the signed-in account's database out if it changed.
 fn flush(app: &tauri::AppHandle) -> CmdResult<()> {
@@ -180,6 +187,8 @@ fn seed_defaults(db: &Connection, bundled_keys: bool) {
     }
     let _ = db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('defaults_applied','1')", []);
 }
+
+use crate::agent::Gate;
 
 struct AppState {
     db: Mutex<Connection>,
@@ -284,7 +293,7 @@ fn default_setting(key: &str) -> &'static str {
         "connectors_auto" => "1",
         "model_openrouter" => "nvidia/nemotron-3.5-super-vl:free",
         "img_mode" => "pollinations",
-        "stt_source" => "nexai",
+        "stt_source" => "atom",
         "tts_source" => "windows",
         "tts_rate" => "44100",
         "tts_model" => "fish-audio/s3-pro:free",
@@ -301,33 +310,13 @@ fn read_setting(db: &Connection, key: &str) -> String {
 #[tauri::command]
 fn get_settings(state: State<AppState>) -> HashMap<String, String> {
     let db = state.db.lock().unwrap();
-    let mut m: HashMap<String, String> = KNOWN_SETTINGS
+    let m: HashMap<String, String> = KNOWN_SETTINGS
         .iter()
         .map(|k| (k.to_string(), read_setting(&db, k)))
         .collect();
-    m.insert("mode".into(), current_mode(&db));
     // Hidden switch for the developer's own PC: shows the Remote test button. It has no setting in
     // the app (set_setting refuses it), so it is only on where it was turned on by hand.
     m
-}
-
-/// "basic" (through the Nexus website) or "advanced" (own API keys). Until the user picks one,
-/// people who already have a provider set up stay in advanced. Phones are always "advanced".
-fn current_mode(db: &Connection) -> String {
-    let stored = read_setting(db, "mode");
-    let undecided = !matches!(stored.as_str(), "basic" | "advanced");
-    let has_key = undecided && PROVIDERS.iter().any(|p| get_key(p).is_some());
-    mode_for(&stored, has_key, cfg!(mobile)).into()
-}
-
-fn mode_for(stored: &str, has_key: bool, mobile: bool) -> &'static str {
-    match stored {
-        _ if mobile => "advanced",
-        "basic" => "basic",
-        "advanced" => "advanced",
-        _ if has_key => "advanced",
-        _ => "basic",
-    }
 }
 
 /// The address of an AI service as it will be saved.
@@ -382,7 +371,15 @@ fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<
         };
         return save_address(&state.db.lock().unwrap(), &key, &value, &forget);
     }
-    if key == "stt_source" && !["nexai", "openrouter", "custom1", "custom2"].contains(&value.as_str()) {
+    if key == "atom_folder" {
+        if !value.is_empty() {
+            let (forbidden, home) = folder::guards();
+            folder::check_folder(&value, &forbidden, &home)?;
+        }
+        state.db.lock().unwrap().execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2", params![key, value]).map_err(err)?;
+        return Ok(false);
+    }
+    if key == "stt_source" && !["atom", "browser"].contains(&value.as_str()) {
         return Err("Invalid speech source".into());
     }
     if key == "tts_rate" && !value.parse::<u32>().is_ok_and(|r| (8000..=48000).contains(&r)) {
@@ -390,9 +387,6 @@ fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<
     }
     if key == "tts_source" && value != "windows" && value != "openrouter" {
         return Err("Invalid voice source".into());
-    }
-    if key == "mode" && value != "basic" && value != "advanced" {
-        return Err("Invalid mode".into());
     }
     if key == "img_mode" && value != "pollinations" && value != "compat" {
         return Err("Invalid image mode".into());
@@ -567,84 +561,17 @@ struct Pics<'a> {
     items: &'a [(String, String)],
 }
 
-/// Calls the provider; if the AI answers with a `<tool>` request, runs that read-only connector
-/// tool and lets the AI continue (up to 5 lookups), so any provider can use connectors.
-async fn call_with_tools(
-    http: &reqwest::Client,
-    provider: &str,
-    model: &str,
-    key: &str,
-    system: &str,
-    history: &[(String, String)],
-    client_id: &str,
-    voice: bool,
-    pics: &Pics<'_>,
-) -> Result<String, String> {
-    let tools_on = system.contains("TOOLS (read-only");
-    let mut hist = history.to_vec();
-    let mut used: Vec<&'static str> = vec![];
-    loop {
-        let text = call_provider(http, provider, model, key, system, &hist, pics).await?;
-        if tools_on && used.len() < 5 {
-            if let Some((name, args)) = connectors::parse_call(&text) {
-                let out = connectors::run(http, client_id, &name, &args).await;
-                let label = connectors::pretty(&name);
-                if !used.contains(&label) {
-                    used.push(label);
-                }
-                hist.push(("assistant".into(), text));
-                hist.push(("user".into(), connectors::tool_result_message(&name, &out)));
-                continue;
-            }
-        }
-        let mut reply = if tools_on { connectors::strip_call(&text) } else { text };
-        if reply.is_empty() {
-            reply = "I couldn't finish that lookup.".into();
-        }
-        if !used.is_empty() && !voice {
-            reply.push_str(&format!("\n\n(Used {})", used.join(", ")));
-        }
-        return Ok(reply);
-    }
-}
-
-async fn call_provider(
-    http: &reqwest::Client,
-    provider: &str,
-    model: &str,
-    key: &str,
-    system: &str,
-    history: &[(String, String)],
-    pics: &Pics<'_>,
-) -> Result<String, String> {
-    if provider == "nexai" {
-        return call_cloud(http, model, key, system, history, pics).await;
-    }
-    if provider == "openrouter" {
-        return call_compat(http, OPENROUTER_URL, model, key, system, history, pics).await;
-    }
-    if is_custom(provider) {
-        // For custom endpoints `model` carries "<url>, newline, <model>".
-        let (url, m) = model.split_once('\n').unwrap_or((model, ""));
-        return call_compat(http, url, m, key, system, history, pics).await;
-    }
-    Err("Unknown provider".into())
-}
-
-/// Any OpenAI-compatible chat endpoint (OpenRouter, Groq, Together, Ollama's /v1, ...).
-/// `base` is the API root, e.g. https://api.groq.com/openai/v1 or http://localhost:11434/v1.
-async fn call_compat(
+/// `base` is Atom's API root. After a look-up in a connected account, Atom is told not to search the web:
+/// what was found there must not go to a search engine.
+async fn call_atom(
     http: &reqwest::Client,
     base: &str,
     model: &str,
-    key: &str,
     system: &str,
     history: &[(String, String)],
     pics: &Pics<'_>,
+    after_lookup: bool,
 ) -> Result<String, String> {
-    if base.is_empty() || model.is_empty() {
-        return Err("set both a URL and a model in Settings".into());
-    }
     let mut msgs = vec![json!({"role": "system", "content": system})];
     msgs.extend(history.iter().enumerate().map(|(i, (r, c))| {
         if i == pics.at && !pics.items.is_empty() {
@@ -655,13 +582,14 @@ async fn call_compat(
             json!({"role": r, "content": c})
         }
     }));
-    let mut req = http.post(format!("{base}/chat/completions"));
-    if !key.is_empty() {
-        req = req.bearer_auth(key);
+    let mut body = json!({"model": model, "messages": msgs});
+    if after_lookup {
+        body["search"] = json!(false);
     }
-    let resp = req
+    let resp = http
+        .post(format!("{base}/chat/completions"))
         .timeout(Duration::from_secs(120))
-        .json(&json!({"model": model, "messages": msgs}))
+        .json(&body)
         .send()
         .await
         .map_err(|e| format!("network error: {}", e.without_url()))?;
@@ -669,96 +597,13 @@ async fn call_compat(
     let body: Value = resp.json().await.unwrap_or(Value::Null);
     if !status.is_success() {
         let msg = body.pointer("/error/message").and_then(Value::as_str).unwrap_or("request failed");
-        return Err(format!("HTTP {}: {}", status.as_u16(), short(msg)));
+        return Err(format!("Atom could not answer — HTTP {}: {}", status.as_u16(), short(msg)));
     }
     body.pointer("/choices/0/message/content")
         .and_then(Value::as_str)
         .filter(|t| !t.trim().is_empty())
         .map(String::from)
-        .ok_or_else(|| "empty response".to_string())
-}
-
-/// NexAi Cloud (your own Cloudflare Worker). `base` is the service URL; `token` is this
-/// device's token from /v1/register. The service holds the Gemini key and runs the agent
-/// (memory + reminders); it streams Gemini-style SSE which we collect into one reply.
-async fn call_cloud(
-    http: &reqwest::Client,
-    base: &str,
-    token: &str,
-    system: &str,
-    history: &[(String, String)],
-    pics: &Pics<'_>,
-) -> Result<String, String> {
-    if base.is_empty() {
-        return Err("no cloud URL set (Settings → NexAi Cloud)".into());
-    }
-    let contents: Vec<Value> = history
-        .iter()
-        .enumerate()
-        .map(|(i, (r, c))| {
-            let mut parts = vec![json!({"text": c})];
-            if i == pics.at {
-                parts.extend(pics.items.iter().map(|(mime, b64)| json!({"inlineData": {"mimeType": mime, "data": b64}})));
-            }
-            json!({"role": if r == "user" {"user"} else {"model"}, "parts": parts})
-        })
-        .collect();
-    // The service only accepts the first 2000 characters of the system prompt.
-    let system: String = system.chars().take(2000).collect();
-    let resp = http
-        .post(format!("{base}/v1/chat"))
-        .bearer_auth(token)
-        .timeout(Duration::from_secs(120))
-        .json(&json!({"system": system, "contents": contents, "agent": true}))
-        .send()
-        .await
-        .map_err(|e| format!("network error: {}", e.without_url()))?;
-    let status = resp.status();
-    let body = resp.text().await.map_err(err)?;
-    if !status.is_success() {
-        if status.as_u16() == 401 {
-            return Err("device token rejected — use Reconnect in Settings".into());
-        }
-        let msg = serde_json::from_str::<Value>(&body)
-            .ok()
-            .and_then(|v| v["message"].as_str().or(v["error"].as_str()).map(String::from))
-            .unwrap_or_else(|| "request failed".into());
-        return Err(format!("HTTP {}: {}", status.as_u16(), short(&msg)));
-    }
-    let text: String = body
-        .lines()
-        .filter_map(|l| l.strip_prefix("data:"))
-        .filter_map(|d| serde_json::from_str::<Value>(d.trim()).ok())
-        .filter_map(|v| {
-            v.pointer("/candidates/0/content/parts")
-                .and_then(Value::as_array)
-                .map(|p| p.iter().filter_map(|x| x["text"].as_str()).collect::<String>())
-        })
-        .collect();
-    if text.trim().is_empty() { Err("empty response".into()) } else { Ok(text) }
-}
-
-#[tauri::command]
-async fn cloud_connect(state: State<'_, AppState>) -> CmdResult<()> {
-    let base = read_setting(&state.db.lock().unwrap(), "cloud_url");
-    if base.is_empty() {
-        return Err("Enter your NexAi Cloud URL first".into());
-    }
-    let resp = state
-        .http
-        .post(format!("{base}/v1/register"))
-        .timeout(Duration::from_secs(30))
-        .send()
-        .await
-        .map_err(|e| format!("Could not reach the service: {}", e.without_url()))?;
-    let status = resp.status();
-    let body: Value = resp.json().await.unwrap_or(Value::Null);
-    if !status.is_success() {
-        let m = body["message"].as_str().unwrap_or("registration failed");
-        return Err(format!("HTTP {}: {}", status.as_u16(), short(m)));
-    }
-    let token = body["token"].as_str().ok_or("The service did not return a token — is this the NexAi Cloud URL?")?;
-    secrets::set("nexai", token)
+        .ok_or_else(|| "Atom sent an empty answer. Try again.".to_string())
 }
 
 #[derive(Serialize)]
@@ -767,7 +612,7 @@ struct ChatReply {
     message: Message,
 }
 
-fn save_reply(db: &Mutex<Connection>, conv: i64, text: &str, provider: &str) -> CmdResult<ChatReply> {
+fn save_reply(db: &Mutex<Connection>, conv: i64, text: &str, provider: &str, made: &[job::Made]) -> CmdResult<ChatReply> {
     let db = db.lock().unwrap();
     db.execute(
         "INSERT INTO messages(conversation_id,role,content,provider) VALUES(?1,'assistant',?2,?3)",
@@ -775,6 +620,9 @@ fn save_reply(db: &Mutex<Connection>, conv: i64, text: &str, provider: &str) -> 
     )
     .map_err(err)?;
     let id = db.last_insert_rowid();
+    for (name, mime, bytes) in made {
+        db.execute("INSERT INTO attachments(message_id,name,mime,data) VALUES(?1,?2,?3,?4)", params![id, name, mime, bytes]).map_err(err)?;
+    }
     let message = load_messages(&db, conv)?
         .into_iter()
         .find(|m| m.id == id)
@@ -789,24 +637,23 @@ struct Turn {
     conversation_id: Option<i64>,
     content: String,
     shown: Option<String>,
-    provider: String,
     agent_id: Option<i64>,
     use_knowledge: bool,
     voice: bool,
     style: Option<String>,
     attachments: Vec<AttachmentIn>,
+    /// The folder and computer switches.
+    work: agent::Work,
 }
-
-/// Looks up the saved key of a service.
-type Keys = dyn Fn(&str) -> Option<String> + Sync;
 
 #[tauri::command]
 async fn send_message(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
+    gate: State<'_, Gate>,
+    work: Option<agent::Work>,
     conversation_id: Option<i64>,
     content: String,
-    provider: String,
     agent_id: Option<i64>,
     use_knowledge: bool,
     voice: Option<bool>,
@@ -816,12 +663,29 @@ async fn send_message(
 ) -> CmdResult<ChatReply> {
     let voice = voice.unwrap_or(false);
     let attachments = attachments.unwrap_or_default();
-    let turn = Turn { conversation_id, content, shown, provider, agent_id, use_knowledge, voice, style, attachments };
-    run_turn(Some(&app), &state.db, &state.http, &get_key, turn).await
+    // Phones have no folder or computer tools.
+    let work = if cfg!(any(target_os = "android", target_os = "ios")) { agent::Work::default() } else { work.unwrap_or_default() };
+    let turn = Turn { conversation_id, content, shown, agent_id, use_knowledge, voice, style, attachments, work };
+    // Atom can't see or click past our own window.
+    #[cfg(windows)]
+    let window = (turn.work.computer && !voice).then(|| tauri::Manager::get_webview_window(&app, "main")).flatten();
+    #[cfg(windows)]
+    if let Some(w) = &window {
+        let _ = w.minimize();
+    }
+    let result = run_turn(&state.db, &state.http, &gate, turn).await;
+    #[cfg(windows)]
+    if let Some(w) = &window {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+    result
 }
 
-async fn run_turn(app: Option<&tauri::AppHandle>, db: &Mutex<Connection>, http: &reqwest::Client, keys: &Keys, turn: Turn) -> CmdResult<ChatReply> {
-    let Turn { conversation_id, content, shown, provider, agent_id, use_knowledge, voice, style, attachments } = turn;
+async fn run_turn(db: &Mutex<Connection>, http: &reqwest::Client, gate: &Gate, turn: Turn) -> CmdResult<ChatReply> {
+    let Turn { conversation_id, content, shown, agent_id, use_knowledge, voice, style, attachments, work } = turn;
     let content = content.trim().to_string();
     if content.is_empty() && attachments.is_empty() {
         return Err("Message is empty".into());
@@ -850,6 +714,17 @@ async fn run_turn(app: Option<&tauri::AppHandle>, db: &Mutex<Connection>, http: 
         }
     }
 
+    // What Atom may use for this message. Voice has no local tools: there is nothing to press yes on.
+    let computer = work.computer && !voice && cfg!(windows);
+    let root = if work.folder && !voice {
+        let chosen = read_setting(&db.lock().unwrap(), "atom_folder");
+        let (forbidden, home) = folder::guards();
+        Some(folder::check_folder(&chosen, &forbidden, &home)?)
+    } else {
+        None
+    };
+    let _running = if computer || root.is_some() { Some(gate.start()?) } else { gate.fresh(); None };
+
     // A plug-in command: the chat keeps what was typed, the AI reads what it expands to.
     let typed = shown.map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && *s != content);
     let sent = typed.as_ref().map(|_| content.clone());
@@ -857,11 +732,8 @@ async fn run_turn(app: Option<&tauri::AppHandle>, db: &Mutex<Connection>, http: 
     let new_chat = conversation_id.is_none();
 
     // Save the user message and gather history + settings (no lock held across awaits).
-    let (conv, message_id, history, order, models, system, preferred) = {
+    let (conv, message_id, history, base, model, system) = {
         let db = db.lock().unwrap();
-        if files.iter().any(|f| IMAGE_TYPES.contains(&f.1.as_str())) && current_mode(&db) == "basic" {
-            return Err("Pictures need Advanced mode (Settings → Advanced) and an AI model that can see them. Text files work in Basic mode.".into());
-        }
         let conv = match conversation_id {
             Some(id) => id,
             None => {
@@ -879,16 +751,13 @@ async fn run_turn(app: Option<&tauri::AppHandle>, db: &Mutex<Connection>, http: 
             .query_row("SELECT agent_id FROM conversations WHERE id=?1", [conv], |r| r.get(0))
             .map_err(err)?;
         let mut system = SYSTEM_PROMPT.to_string();
-        let mut preferred: Option<String> = None;
-        // Agents are off in Basic mode: the website only ever answers as Nexus.
-        if let Some(aid) = conv_agent.filter(|_| current_mode(&db) != "basic") {
-            if let Ok((name, role, instr, pref)) = db.query_row(
-                "SELECT name,role,instructions,provider FROM agents WHERE id=?1",
+        if let Some(aid) = conv_agent {
+            if let Ok((name, role, instr)) = db.query_row(
+                "SELECT name,role,instructions FROM agents WHERE id=?1",
                 [aid],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)),
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
             ) {
                 system = format!("Your name is {name}. You are {name}, the {role} agent in this app. Whenever you introduce yourself or are asked who or what you are, answer as {name}. Never call yourself N.E.X.U.S. or Nexus.\n{instr}");
-                preferred = Some(pref);
             }
         }
         if voice {
@@ -908,6 +777,7 @@ The user is talking to you by voice and your reply will be read aloud. Answer in
         if read_setting(&db, "connectors_auto") == "1" {
             system.push_str(&connectors::tool_prompt());
         }
+        system.push_str(&agent::tool_prompt(!voice, root.is_some(), computer));
         if use_knowledge {
             let mut ctx = knowledge_context(&db, &shown);
             if ctx.is_empty() {
@@ -943,88 +813,19 @@ The user is talking to you by voice and your reply will be read aloud. Answer in
             .iter()
             .map(|m| (m.role.clone(), model_text(&db, m)))
             .collect();
-        let order = read_setting(&db, "order");
-        let models: HashMap<String, String> = PROVIDERS
-            .iter()
-            .map(|p| {
-                let v = if *p == "nexai" {
-                    read_setting(&db, "cloud_url")
-                } else if is_custom(p) {
-                    format!("{}\n{}", read_setting(&db, &format!("url_{p}")), read_setting(&db, &format!("model_{p}")))
-                } else {
-                    read_setting(&db, &format!("model_{p}"))
-                };
-                (p.to_string(), v)
-            })
-            .collect();
-        (conv, message_id, history, order, models, system, preferred)
+        let model = Some(read_setting(&db, "model_atom")).filter(|m| !m.is_empty()).unwrap_or_else(|| "bigbang".into());
+        (conv, message_id, history, atom_base(&db), model, system)
     };
 
     let result: CmdResult<ChatReply> = async {
 
-    // Basic mode: relay through the website instead of calling a provider.
-    let basic_prefix = {
-        let db = db.lock().unwrap();
-        (current_mode(&db) == "basic").then(|| {
-            let mut prefix = String::new();
-            // `system` starts with the default prompt; anything else (agent, notes, voice) is worth passing on.
-            let extra = system.strip_prefix(SYSTEM_PROMPT).unwrap_or(&system).split("\n\nTOOLS (read-only").next().unwrap_or("").trim();
-            if !extra.is_empty() {
-                prefix.push_str(&format!("[Instructions for this chat: {extra}]"));
-            }
-            if history.len() > 1 {
-                let earlier: Vec<String> = history[..history.len() - 1].iter().rev().take(6).rev()
-                    .map(|(r, c)| format!("{}: {}", if r == "user" { "Me" } else { "You" }, c.chars().take(400).collect::<String>()))
-                    .collect();
-                prefix.push_str(&format!("\n\n[Earlier in this chat:\n{}]", earlier.join("\n")));
-            }
-            prefix
-        })
-    };
-    if let Some(prefix) = basic_prefix {
-        let question = history.last().map(|h| h.1.clone()).unwrap_or_else(|| content.clone());
-        let text = basic::ask(app.ok_or("Basic mode needs the app window")?, conv, &prefix, &question).await?;
-        return save_reply(db, conv, &text, "basic");
-    }
-
-    // A service counts as set up the same way the app shows it as connected.
-    let ready = |p: &str| {
-        if is_custom(p) {
-            let url = models[p].split('\n').next().unwrap_or("");
-            !url.is_empty() && (keys(p).is_some() || is_local_url(url))
-        } else {
-            keys(p).is_some()
-        }
-    };
-    let candidates = candidates(&provider, preferred.as_deref(), &order, &ready)?;
-
     let pictures: Vec<(String, String)> = files.iter().filter(|f| IMAGE_TYPES.contains(&f.1.as_str())).map(|f| (f.1.clone(), f.3.clone())).collect();
-    let pics = Pics { at: history.len().saturating_sub(1), items: &pictures };
-    let client_id = read_setting(&db.lock().unwrap(), "google_client_id");
-    let mut errors = vec![];
-    for p in candidates {
-        let key = match keys(&p) {
-            Some(k) => k,
-            // Custom endpoints may need no key (e.g. a local Ollama); they only need a URL.
-            None if is_custom(&p) && !models[&p].starts_with('\n') => String::new(),
-            None => {
-                if provider != "auto" {
-                    return Err(format!("{p} isn't set up. Add it in Settings."));
-                }
-                continue;
-            }
-        };
-        match call_with_tools(http, &p, &models[&p], &key, &system, &history, &client_id, voice, &pics).await {
-            Ok(text) => return save_reply(db, conv, &text, &p),
-            Err(e) => errors.push(format!("{p}: {e}")),
-        }
-    }
-    if errors.is_empty() {
-        Err("No API keys configured. Set up NexAi Cloud or a Cloud 2/3 service in Settings.".into())
-    } else {
-        let hint = if pictures.is_empty() { "" } else { "  (Pictures need an AI model that can see them. Pick one in Settings, for example a model with “vl” or “vision” in its name.)" };
-        Err(format!("All providers failed — {}{hint}", errors.join(" | ")))
-    }
+    let (client_id, connected) = {
+        let db = db.lock().unwrap();
+        (read_setting(&db, "google_client_id"), system.contains("TOOLS (read-only"))
+    };
+    let answer = job::answer(job::Job { db, http, gate, base, model, system, history, pictures, client_id, voice, connectors: connected, draws: !voice, folder: root, computer }).await?;
+    save_reply(db, conv, &answer.text, "atom", &answer.made)
     }
     .await;
     if result.is_err() {
@@ -1043,24 +844,56 @@ fn unsend(db: &Connection, conv: i64, message_id: i64, new_chat: bool) {
     };
 }
 
-/// Which services to try, in order. A service picked for this message is the only one. An agent's own
-/// service is the only one too when it is set up (a private model must never hand the chat to another);
-/// when it is not set up, the usual order is used instead.
-fn candidates(requested: &str, preferred: Option<&str>, order: &str, ready: &dyn Fn(&str) -> bool) -> CmdResult<Vec<String>> {
-    if requested != "auto" {
-        valid_provider(requested)?;
-        return Ok(vec![requested.to_string()]);
+/// Where Atom is. Only the tests store another address: the screen cannot set this.
+fn atom_base(db: &Connection) -> String {
+    Some(read_setting(db, "atom_url")).filter(|u| !u.is_empty()).unwrap_or_else(|| ATOM_URL.into())
+}
+
+async fn atom_model_list(http: &reqwest::Client, base: &str) -> CmdResult<Value> {
+    let resp = http.get(format!("{base}/models")).timeout(Duration::from_secs(15)).send().await.map_err(|e| format!("network error: {}", e.without_url()))?;
+    let body: Value = resp.json().await.map_err(|_| "Could not load the Atom models")?;
+    body.get("models").filter(|m| m.is_array()).cloned().ok_or_else(|| "Could not load the Atom models".into())
+}
+
+#[tauri::command]
+async fn atom_models(state: State<'_, AppState>) -> CmdResult<Value> {
+    let base = atom_base(&state.db.lock().unwrap());
+    atom_model_list(&state.http, &base).await
+}
+
+// ---------- Atom's tools ----------
+
+#[tauri::command]
+fn agent_state(gate: State<Gate>) -> agent::GateState {
+    gate.state()
+}
+
+#[tauri::command]
+fn agent_answer(gate: State<Gate>, id: u64, allow: bool) {
+    gate.answer(id, allow);
+}
+
+#[tauri::command]
+fn agent_stop(gate: State<Gate>) {
+    gate.stop();
+}
+
+/// Lets the person pick Atom's folder, and keeps it if it may be used. None when they close the box.
+#[tauri::command]
+async fn agent_pick_folder(state: State<'_, AppState>) -> CmdResult<Option<String>> {
+    #[cfg(windows)]
+    {
+        let Some(chosen) = tauri::async_runtime::spawn_blocking(computer::pick_folder).await.map_err(err)? else { return Ok(None) };
+        let (forbidden, home) = folder::guards();
+        folder::check_folder(&chosen, &forbidden, &home)?;
+        state.db.lock().unwrap().execute("INSERT INTO settings(key,value) VALUES('atom_folder',?1) ON CONFLICT(key) DO UPDATE SET value=?1", [&chosen]).map_err(err)?;
+        Ok(Some(chosen))
     }
-    if let Some(p) = preferred.filter(|p| PROVIDERS.contains(p) && ready(p)) {
-        return Ok(vec![p.to_string()]);
+    #[cfg(not(windows))]
+    {
+        let _ = state;
+        Err("Type the folder's path in Settings.".into())
     }
-    let mut v: Vec<String> = order.split(',').map(|s| s.trim().to_string()).filter(|p| PROVIDERS.contains(&p.as_str())).collect();
-    for p in PROVIDERS {
-        if !v.iter().any(|x| x == p) {
-            v.push(p.to_string());
-        }
-    }
-    Ok(v)
 }
 
 // ---------- knowledge base ----------
@@ -1295,8 +1128,14 @@ async fn generate_image(state: State<'_, AppState>, prompt: String) -> CmdResult
     if prompt.is_empty() || prompt.chars().count() > 500 {
         return Err("The prompt must be 1–500 characters".into());
     }
+    let (bytes, mime) = draw(&state.db, &state.http, &prompt).await?;
+    save_image(&state.db, &prompt, &bytes, &mime)
+}
+
+/// Makes a picture with the picture service chosen in Settings.
+async fn draw(db: &Mutex<Connection>, http: &reqwest::Client, prompt: &str) -> CmdResult<(Vec<u8>, String)> {
     let (mode, url, model) = {
-        let db = state.db.lock().unwrap();
+        let db = db.lock().unwrap();
         (read_setting(&db, "img_mode"), read_setting(&db, "img_url"), read_setting(&db, "img_model"))
     };
 
@@ -1304,8 +1143,7 @@ async fn generate_image(state: State<'_, AppState>, prompt: String) -> CmdResult
         if url.is_empty() || model.is_empty() {
             return Err("Set the image service URL and model in Settings".into());
         }
-        let mut req = state
-            .http
+        let mut req = http
             .post(format!("{url}/images/generations"))
             .json(&json!({"model": model, "prompt": prompt, "n": 1, "size": "1024x1024"}));
         if let Some(k) = get_key("image") {
@@ -1326,30 +1164,33 @@ async fn generate_image(state: State<'_, AppState>, prompt: String) -> CmdResult
         if let Some(b) = item["b64_json"].as_str() {
             (B64.decode(b).map_err(err)?, "image/png".to_string())
         } else if let Some(u) = item["url"].as_str().filter(|u| u.starts_with("https://")) {
-            download_image(state.http.get(u)).await?
+            download_image(http.get(u)).await?
         } else {
             return Err("The service returned no image".into());
         }
     } else {
         // Free, no key. The prompt is sent to image.pollinations.ai.
         let mut u = reqwest::Url::parse("https://image.pollinations.ai/prompt/").map_err(err)?;
-        u.path_segments_mut().map_err(|_| "bad url")?.pop_if_empty().push(&prompt);
+        u.path_segments_mut().map_err(|_| "bad url")?.pop_if_empty().push(prompt);
         u.query_pairs_mut()
             .append_pair("width", "1024")
             .append_pair("height", "1024")
             .append_pair("nologo", "true");
-        download_image(state.http.get(u)).await?
+        download_image(http.get(u)).await?
     };
     if bytes.len() > MAX_IMG {
         return Err("The image is too large".into());
     }
+    Ok((bytes, mime))
+}
 
-    let db = state.db.lock().unwrap();
+fn save_image(db: &Mutex<Connection>, prompt: &str, bytes: &[u8], mime: &str) -> CmdResult<ImageMeta> {
+    let db = db.lock().unwrap();
     db.execute("INSERT INTO images(prompt,data,mime) VALUES(?1,?2,?3)", params![prompt, bytes, mime])
         .map_err(err)?;
     let id = db.last_insert_rowid();
     let created: String = db.query_row("SELECT created FROM images WHERE id=?1", [id], |r| r.get(0)).map_err(err)?;
-    Ok(ImageMeta { id, prompt, created })
+    Ok(ImageMeta { id, prompt: prompt.into(), created })
 }
 
 fn all_images(db: &Connection) -> CmdResult<Vec<ImageMeta>> {
@@ -1384,66 +1225,16 @@ fn delete_image(state: State<AppState>, id: i64) -> CmdResult<()> {
     Ok(())
 }
 
-// ---------- speech to text (via your NexAi Cloud service) ----------
+// ---------- speech to text (Atom) ----------
 
-#[tauri::command]
-async fn transcribe(state: State<'_, AppState>, audio_b64: String) -> CmdResult<String> {
-    let (source, stt_model) = {
-        let db = state.db.lock().unwrap();
-        (read_setting(&db, "stt_source"), read_setting(&db, "stt_model"))
-    };
-    if source != "nexai" {
-        // An OpenAI-compatible chat endpoint with audio input (OpenRouter + an audio-capable model).
-        let url = if source == "openrouter" {
-            OPENROUTER_URL.to_string()
-        } else {
-            read_setting(&state.db.lock().unwrap(), &format!("url_{source}"))
-        };
-        if url.is_empty() {
-            return Err("Set up the Cloud service chosen for speech recognition in Settings".into());
-        }
-        let len = B64.decode(&audio_b64).map_err(err)?.len();
-        if !(100..=3_000_000).contains(&len) {
-            return Err("The recording is empty or too long (60 seconds max)".into());
-        }
-        let mut req = state.http.post(format!("{url}/chat/completions")).json(&json!({
-            "model": stt_model,
-            "messages": [{"role": "user", "content": [
-                {"type": "text", "text": "Transcribe this audio exactly. Reply with only the words that were spoken, or nothing if there is no speech."},
-                {"type": "input_audio", "input_audio": {"data": audio_b64, "format": "wav"}}
-            ]}]
-        }));
-        if let Some(k) = get_key(&source) {
-            req = req.bearer_auth(k);
-        }
-        let resp = req
-            .timeout(Duration::from_secs(60))
-            .send()
-            .await
-            .map_err(|e| format!("network error: {}", e.without_url()))?;
-        let status = resp.status();
-        let body: Value = resp.json().await.unwrap_or(Value::Null);
-        if !status.is_success() {
-            let m = body.pointer("/error/message").and_then(Value::as_str).unwrap_or("request failed");
-            return Err(format!("Speech recognition failed — HTTP {}: {}", status.as_u16(), short(m)));
-        }
-        return Ok(body.pointer("/choices/0/message/content").and_then(Value::as_str).unwrap_or("").trim().to_string());
-    }
-    let base = read_setting(&state.db.lock().unwrap(), "cloud_url");
-    let token = get_key("nexai");
-    let (false, Some(token)) = (base.is_empty(), token) else {
-        return Err("Dictation needs NexAi Cloud. Connect it in Settings.".into());
-    };
-    let audio = B64.decode(audio_b64).map_err(err)?;
-    if audio.len() < 100 || audio.len() > 3_000_000 {
+async fn atom_transcribe(http: &reqwest::Client, base: &str, audio_b64: &str) -> CmdResult<String> {
+    let len = B64.decode(audio_b64).map_err(err)?.len();
+    if !(100..=3_000_000).contains(&len) {
         return Err("The recording is empty or too long (60 seconds max)".into());
     }
-    let resp = state
-        .http
-        .post(format!("{base}/v1/stt"))
-        .bearer_auth(token)
-        .header("content-type", "audio/wav")
-        .body(audio)
+    let resp = http
+        .post(format!("{base}/audio/transcriptions"))
+        .json(&json!({"audio": audio_b64}))
         .timeout(Duration::from_secs(60))
         .send()
         .await
@@ -1451,10 +1242,16 @@ async fn transcribe(state: State<'_, AppState>, audio_b64: String) -> CmdResult<
     let status = resp.status();
     let body: Value = resp.json().await.unwrap_or(Value::Null);
     if !status.is_success() {
-        let m = body["message"].as_str().or(body["error"].as_str()).unwrap_or("request failed");
-        return Err(format!("HTTP {}: {}", status.as_u16(), short(m)));
+        let m = body.pointer("/error/message").and_then(Value::as_str).unwrap_or("request failed");
+        return Err(format!("Speech recognition failed — HTTP {}: {}", status.as_u16(), short(m)));
     }
     Ok(body["text"].as_str().unwrap_or("").trim().to_string())
+}
+
+#[tauri::command]
+async fn transcribe(state: State<'_, AppState>, audio_b64: String) -> CmdResult<String> {
+    let base = atom_base(&state.db.lock().unwrap());
+    atom_transcribe(&state.http, &base, &audio_b64).await
 }
 
 // ---------- text to speech (OpenRouter /audio/speech, e.g. Fish Audio S3 Pro) ----------
@@ -1795,7 +1592,6 @@ struct Stats {
     messages: i64,
     missions_open: i64,
     missions_total: i64,
-    providers_connected: usize,
 }
 
 #[tauri::command]
@@ -1823,7 +1619,6 @@ fn get_stats(state: State<AppState>) -> Stats {
         messages: count("SELECT COUNT(*) FROM messages"),
         missions_open: count("SELECT COUNT(*) FROM missions WHERE status!='done'"),
         missions_total: count("SELECT COUNT(*) FROM missions"),
-        providers_connected: PROVIDERS.iter().filter(|p| connected(&db, p)).count(),
     }
 }
 
@@ -1964,8 +1759,8 @@ pub fn run() {
             let db = Connection::open_in_memory()?;
             let mut sys = System::new();
             sys.refresh_cpu_usage();
-            app.manage(basic::Relay::default());
             app.manage(SignedIn::default());
+            app.manage(Gate::new());
             app.manage(AppState {
                 db: Mutex::new(db),
                 sys: Mutex::new(sys),
@@ -1984,27 +1779,20 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == basic::LABEL {
-                    // Keep the signed-in website alive in the background.
-                    api.prevent_close();
-                    let _ = window.hide();
-                } else {
-                    if let Err(e) = flush(window.app_handle()) {
-                        eprintln!("Could not save: {e}");
-                    }
-                    window.app_handle().exit(0);
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                if let Err(e) = flush(window.app_handle()) {
+                    eprintln!("Could not save: {e}");
                 }
+                window.app_handle().exit(0);
             }
         })
         .invoke_handler(tauri::generate_handler![
+            atom_models,
             accounts_load, accounts_save, open_account, close_account, prefs_load, prefs_save,
-            basic::basic_status,
             feedback::open_test_machines, feedback::remote_password_request, feedback::remote_password_address, feedback::feedback_address,
             feedback::feedback_send,
             updates::update_check,
             updates::update_install,
-            basic::basic_sign_in,
             key_status,
             connectors::connector_status,
             connectors::connector_set_token,
@@ -2013,7 +1801,6 @@ pub fn run() {
             connectors::google_save_client,
             connectors::google_connect, connectors::github_connect,
             set_key,
-            cloud_connect,
             delete_key,
             get_settings,
             set_setting,
@@ -2032,6 +1819,10 @@ pub fn run() {
             delete_image,
             transcribe,
             synthesize,
+            agent_state,
+            agent_answer,
+            agent_stop,
+            agent_pick_folder,
             list_plugins,
             save_plugin,
             set_plugin_enabled,

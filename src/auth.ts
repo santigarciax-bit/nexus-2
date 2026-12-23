@@ -56,6 +56,13 @@ const tidy = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 export const hasAccount = (store: Store): boolean => read(store).length > 0;
 
+export const listAccounts = (store: Store) => read(store).map(({ id, name, first }) => ({ id, name, first }));
+
+/** For the admin. The first account is the admin's own, so it stays. */
+export async function removeAccount(store: Store, id: string) {
+  await store.setItem(ACCOUNTS, JSON.stringify(read(store).filter(a => a.first || a.id !== id)));
+}
+
 export async function createAccount(store: Store, rawName: string, password: string): Promise<{ ok: true; recoveryCode: string; session: Session } | { ok: false; error: string }> {
   const name = rawName.trim();
   if (!name) return { ok: false, error: 'Enter a name.' };

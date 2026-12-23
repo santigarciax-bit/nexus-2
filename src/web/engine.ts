@@ -2,8 +2,9 @@
 // src-tauri/src/lib.rs answers it on a computer or phone.
 import type { AttachmentIn, Message } from '../api';
 import { safeHookUrl } from '../webhookUrl.ts';
-import { OPENROUTER_URL, candidates, cloud, compat, free, post, readJson, request, short, type Fetch, type Picture, type Turn } from './ai.ts';
-import { SPECS, TOOLS, checkToken, parseCall, pretty, resultMessage, runTool, stripCall, toolPrompt } from './connectors.ts';
+import { atom, atomModels, atomTranscribe, OPENROUTER_URL, post, readJson, request, short, type Fetch, type Picture, type Turn } from './ai.ts';
+import { SPECS, TOOLS, checkToken, pretty, resultMessage, runTool, stripCall, toolPrompt } from './connectors.ts';
+import { PICTURE_PROMPT, parseTool, windowHistory } from './tools.ts';
 import { KNOWN_SETTINGS, PROVIDERS, freshDb, importPocket, serviceUrl, setting, stamp, type Db, type Keys, type StoredMessage } from './db.ts';
 import type { Store } from './store.ts';
 
@@ -105,7 +106,6 @@ function knowledge(db: Db, query: string) {
 export function createEngine(deps: Deps) {
   const { store, fetch, open } = deps;
   const now = deps.now ?? (() => new Date());
-  const wait = deps.wait ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
 
   async function load(): Promise<{ db: Db; keys: Keys }> {
     const db = await store.get<Db>('db');
@@ -138,11 +138,6 @@ export function createEngine(deps: Deps) {
     if (!isCustom(p)) return !!keys[p];
     const url = setting(db, `url_${p}`);
     return !!url.trim() && (!!keys[p] || isLocalUrl(url));
-  };
-  /** Basic (the free AI) until a provider is set up, unless the person chose. */
-  const mode = (db: Db, keys: Keys) => {
-    const chosen = db.settings.mode;
-    return chosen === 'basic' || chosen === 'advanced' ? chosen : PROVIDERS.some(p => keys[p]) ? 'advanced' : 'basic';
   };
   const validKey = (p: string) => need(p === 'image' || (PROVIDERS as readonly string[]).includes(p), `Unknown provider: ${p}`);
 
@@ -207,8 +202,6 @@ export function createEngine(deps: Deps) {
 
     // Save the question and collect what the AI needs; nothing is locked while it thinks.
     const turn = await change(async (db, keys) => {
-      const basic = mode(db, keys) === 'basic';
-      need(!(basic && pictures.length), 'Pictures need Advanced mode (Settings → Advanced) and an AI model that can see them. Text files work in Basic mode.');
       let conv = db.conversations.find(c => c.id === a.conversationId);
       need(isNew || conv, 'That chat was deleted.');
       if (!conv) {
@@ -224,8 +217,8 @@ export function createEngine(deps: Deps) {
         const style = text(a.style).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 400).trim();
         if (style) system += `\n\nVoice personality (stay in this character while keeping answers short): ${style}`;
       }
-      // The free AI never gets connected accounts: what is in them stays with providers the person chose.
-      if (!basic && setting(db, 'connectors_auto') === '1') system += toolPrompt(c => !!keys[`conn_${c}`]);
+      if (setting(db, 'connectors_auto') === '1') system += toolPrompt(c => !!keys[`conn_${c}`]);
+      if (!a.voice) system += PICTURE_PROMPT;
       if (a.useKnowledge) {
         let found = knowledge(db, shown);
         if (!found) {
@@ -245,58 +238,74 @@ export function createEngine(deps: Deps) {
       const recent = db.messages.filter(m => m.conversation_id === conv.id).slice(-30);
       const history: Turn[] = [];
       for (const m of recent) history.push({ role: m.role, content: await modelText(db, m) });
-      const models = Object.fromEntries(PROVIDERS.map(p => [p, p === 'nexai' ? setting(db, 'cloud_url') : setting(db, `model_${p}`)]));
-      const urls = Object.fromEntries(PROVIDERS.map(p => [p, p === 'openrouter' ? OPENROUTER_URL : p === 'nexai' ? setting(db, 'cloud_url') : setting(db, `url_${p}`)]));
-      const up = Object.fromEntries(PROVIDERS.map(p => [p, connected(db, keys, p)]));
-      return { basic, conv: conv.id, messageId: message.id, history, system, preferred: agent?.provider ?? null, models, urls, up, keys: { ...keys }, order: setting(db, 'order') };
+      return { conv: conv.id, messageId: message.id, history, system, keys: { ...keys } };
     });
 
-    const reply = (answer: string, provider: string) => change(db => {
+    type Made = { name: string; mime: string; data: string };
+    const reply = (answer: string, provider: string, made: Made[]) => change(async db => {
       need(db.conversations.some(c => c.id === turn.conv), 'That chat was deleted.');
       const m: StoredMessage = { id: db.nextId++, conversation_id: turn.conv, role: 'assistant', content: answer, provider, created: stamp(now()) };
       db.messages.push(m);
+      for (const f of made) {
+        const id = db.nextId++;
+        db.attachments.push({ id, message_id: m.id, name: f.name, mime: f.mime });
+        await store.set(`att:${id}`, f.data);
+      }
       return { conversation_id: turn.conv, message: shape(db, m) };
     });
 
-    /** Calls one service; while the AI asks for a look-up, runs it and lets the AI go on (up to 5). */
-    async function withTools(ask: (history: Turn[]) => Promise<string>) {
-      const on = turn.system.includes('TOOLS (read-only'), used: string[] = [], history = [...turn.history];
-      let lookups = 0;
+    /** Asks Atom; while it asks for a tool, runs it and lets Atom go on (up to 12 steps, 5 of them look-ups). */
+    async function withTools() {
+      const connected = turn.system.includes('TOOLS (read-only');
+      const known = [...(connected ? TOOLS.map(t => t.name) : []), ...(a.voice ? [] : ['make_picture'])];
+      const request = turn.history.at(-1)!.content.slice(0, 1000);
+      const steps: Turn[] = [], used: string[] = [], made: Made[] = [];
+      let lookups = 0, count = 0, answer = '';
       for (;;) {
-        const answer = await ask(history);
-        const call = on && lookups < 5 ? parseCall(answer) : null;
-        if (call) {
+        try {
+          // What a tool said is never searched for.
+          answer = await atom(fetch, turn.system, windowHistory(turn.history, steps), pictures, count > 0);
+        } catch (e) {
+          // A picture was already made: keep the message, or it would be lost.
+          if (!made.length) throw e;
+          answer = e instanceof Error ? e.message : String(e);
+          break;
+        }
+        const call = parseTool(answer, known);
+        if (!call) break;
+        if (count === 12) { answer = 'I stopped after 12 steps. Ask me to go on if you want more.'; break; }
+        let result: string;
+        if ('bad' in call) result = `That tool request could not be used. ${call.bad} Send it again correctly, or answer without a tool.`;
+        else if (call.name === 'make_picture') {
+          let out: string;
+          try {
+            const prompt = text(call.args.prompt).trim();
+            need(prompt && Array.from(prompt).length <= 500, 'The prompt must be 1–500 characters');
+            // There is nothing here to press yes on, so what was read stays here.
+            need(!lookups, 'Pictures cannot be made in a message that read the accounts. Ask for the picture in a new message.');
+            const data = await draw(prompt), meta = await saveImage(prompt, data);
+            const mime = data.slice(5, data.indexOf(';'));
+            made.push({ name: `picture-${meta.id}.${mime.split('/')[1]}`, mime, data: data.slice(data.indexOf(',') + 1) });
+            out = 'The picture is made and will show under your reply.';
+          } catch (e) { out = `Error: ${e instanceof Error ? e.message : String(e)}`; }
+          result = resultMessage(call.name, out);
+        } else if (lookups >= 5) result = 'No more look-ups for this message.';
+        else {
           const out = await runTool(fetch, c => turn.keys[`conn_${c}`], call.name, call.args);
           if (!used.includes(pretty(call.name))) used.push(pretty(call.name));
           lookups++;
-          history.push({ role: 'assistant', content: answer }, { role: 'user', content: resultMessage(call.name, out) });
-          continue;
+          result = resultMessage(call.name, out);
         }
-        const clean = (on ? stripCall(answer) : answer) || "I couldn't finish that lookup.";
-        return used.length && !a.voice ? `${clean}\n\n(Used ${used.join(', ')})` : clean;
+        count++;
+        steps.push({ role: 'assistant', content: answer }, { role: 'user', content: `${result}\n\nMy request was: ${request}` });
       }
+      const clean = (known.length ? stripCall(answer) : answer) || "I couldn't finish that.";
+      return { made, answer: used.length && !a.voice ? `${clean}\n\n(Used ${used.join(', ')})` : clean };
     }
 
     try {
-      if (turn.basic) return await reply(await free(fetch, turn.system, turn.history, wait), 'basic');
-      const errors: string[] = [];
-      const list = candidates(PROVIDERS, text(a.provider) || 'auto', turn.preferred, turn.order, p => turn.up[p]);
-      for (const p of list) {
-        const key = turn.keys[p] ?? '';
-        if (!key && !(isCustom(p) && turn.urls[p])) {
-          need(a.provider === 'auto', `${p} isn't set up. Add it in Settings.`);
-          continue;
-        }
-        try {
-          const answer = await withTools(history => p === 'nexai'
-            ? cloud(fetch, turn.urls[p], key, turn.system, history, pictures)
-            : compat(fetch, turn.urls[p], turn.models[p], key, turn.system, history, pictures));
-          return await reply(answer, p);
-        } catch (e) { errors.push(`${p}: ${e instanceof Error ? e.message : e}`); }
-      }
-      need(errors.length, 'No API keys configured. Set up NexAi Cloud or a Cloud 2/3 service in Settings, or switch to Basic mode.');
-      const hint = pictures.length ? '  (Pictures need an AI model that can see them. Pick one in Settings, for example a model with “vl” or “vision” in its name.)' : '';
-      throw new Error(`All providers failed — ${errors.join(' | ')}${hint}`);
+      const done = await withTools();
+      return await reply(done.answer, 'atom', done.made);
     } catch (e) {
       // Take back a message that got no answer, and an empty chat with it.
       await change(db => isNew ? removeChat(db, turn.conv) : removeMessages(db, m => m.id === turn.messageId).then(() => {}));
@@ -318,6 +327,11 @@ export function createEngine(deps: Deps) {
   async function generateImage(a: any) {
     const prompt = text(a.prompt).trim();
     need(prompt && Array.from(prompt).length <= 500, 'The prompt must be 1–500 characters');
+    return saveImage(prompt, await draw(prompt));
+  }
+
+  /** Makes a picture with the service chosen in Settings, as a data URL. */
+  async function draw(prompt: string) {
     const { db, keys } = await view();
     let data: string;
     if (setting(db, 'img_mode') === 'compat') {
@@ -336,6 +350,10 @@ export function createEngine(deps: Deps) {
       // Free, no key. The prompt is sent to image.pollinations.ai.
       data = await download(await request(fetch, `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&nologo=true`));
     }
+    return data;
+  }
+
+  function saveImage(prompt: string, data: string) {
     return change(async db => {
       const meta = { id: db.nextId++, prompt, created: stamp(now()) };
       await store.set(`img:${meta.id}`, data);
@@ -345,32 +363,11 @@ export function createEngine(deps: Deps) {
   }
 
   async function transcribe(a: any) {
-    const { db, keys } = await view();
-    const source = setting(db, 'stt_source'), audio = text(a.audioB64);
-    need(source !== 'browser', 'This browser cannot turn speech into text. Use Chrome, Edge or Safari, or choose a speech service in Settings → Voice.');
+    const audio = text(a.audioB64);
     let bytes: Uint8Array;
     try { bytes = fromBase64(audio); } catch { throw new Error('The recording could not be read'); }
     need(bytes.length >= 100 && bytes.length <= 3_000_000, 'The recording is empty or too long (60 seconds max)');
-    if (source !== 'nexai') {
-      const url = source === 'openrouter' ? OPENROUTER_URL : setting(db, `url_${source}`);
-      need(url, 'Set up the Cloud service chosen for speech recognition in Settings');
-      const resp = await request(fetch, `${url}/chat/completions`, post({
-        model: setting(db, 'stt_model'),
-        messages: [{ role: 'user', content: [
-          { type: 'text', text: 'Transcribe this audio exactly. Reply with only the words that were spoken, or nothing if there is no speech.' },
-          { type: 'input_audio', input_audio: { data: audio, format: 'wav' } },
-        ] }],
-      }, keys[source]), 60_000);
-      const body = await readJson(resp);
-      need(resp.ok, `Speech recognition failed — HTTP ${resp.status}: ${short(body?.error?.message ?? 'request failed')}`);
-      return text(body?.choices?.[0]?.message?.content).trim();
-    }
-    const base = setting(db, 'cloud_url');
-    need(base && keys.nexai, 'Dictation needs NexAi Cloud. Connect it in Settings.');
-    const resp = await request(fetch, `${base}/v1/stt`, { method: 'POST', headers: { Authorization: `Bearer ${keys.nexai}`, 'content-type': 'audio/wav' }, body: bytes }, 60_000);
-    const body = await readJson(resp);
-    need(resp.ok, `HTTP ${resp.status}: ${short(body?.message ?? body?.error ?? 'request failed')}`);
-    return text(body?.text).trim();
+    return atomTranscribe(fetch, audio);
   }
 
   async function synthesize(a: any) {
@@ -413,10 +410,9 @@ export function createEngine(deps: Deps) {
       db.settings[key] = v;
       return removed;
     }
-    need(key !== 'stt_source' || ['browser', 'nexai', 'openrouter', 'custom1', 'custom2'].includes(value), 'Invalid speech source');
+    need(key !== 'stt_source' || value === 'browser' || value === 'atom', 'Invalid speech source');
     need(key !== 'tts_rate' || (/^\d+$/.test(value) && +value >= 8000 && +value <= 48000), 'Sample rate must be between 8000 and 48000');
     need(key !== 'tts_source' || value === 'windows' || value === 'openrouter', 'Invalid voice source');
-    need(key !== 'mode' || value === 'basic' || value === 'advanced', 'Invalid mode');
     need(key !== 'img_mode' || value === 'pollinations' || value === 'compat', 'Invalid image mode');
     need((value || key.startsWith('model_custom') || key === 'img_model' || key === 'tts_voice') && value.length <= 200, 'Invalid value');
     db.settings[key] = value;
@@ -466,18 +462,6 @@ export function createEngine(deps: Deps) {
     await change((_, keys) => { keys[`conn_${spec.id}`] = token; });
   }
 
-  async function cloudConnect() {
-    const base = setting((await view()).db, 'cloud_url');
-    need(base, 'Enter your NexAi Cloud URL first');
-    let resp: Response;
-    try { resp = await request(fetch, `${base}/v1/register`, { method: 'POST' }, 30_000); }
-    catch (e) { throw new Error(`Could not reach the service: ${e instanceof Error ? e.message : e}`); }
-    const body = await readJson(resp);
-    need(resp.ok, `HTTP ${resp.status}: ${short(body?.message ?? 'registration failed')}`);
-    need(body?.token, 'The service did not return a token — is this the NexAi Cloud URL?');
-    await change((_, keys) => { keys.nexai = body.token; });
-  }
-
   // ---------- mail and links ----------
 
   /** As a mail link wants it: everything unusual encoded, new lines as CR LF. */
@@ -485,12 +469,13 @@ export function createEngine(deps: Deps) {
   const mail = (to: string, subject: string, body: string) => open(`mailto:${to}?subject=${encode(subject)}&body=${encode(body)}`);
 
   const commands: Record<string, (args: any) => unknown> = {
+    // The web app has its own Atom menu (AtomPicker); this answers the installed app's command.
+    atom_models: () => atomModels(deps.fetch),
     key_status: async () => { const { db, keys } = await view(); return { ...Object.fromEntries(PROVIDERS.map(p => [p, connected(db, keys, p)])), image: !!keys.image }; },
     set_key: a => { validKey(a.provider); const key = text(a.key).trim(); need(key, 'Key is empty'); return change((_, keys) => { keys[a.provider] = key; }); },
     delete_key: a => { validKey(a.provider); return change((_, keys) => { delete keys[a.provider]; }); },
-    get_settings: async () => { const { db, keys } = await view(); return { ...Object.fromEntries(KNOWN_SETTINGS.map(k => [k, setting(db, k)])), mode: mode(db, keys) }; },
+    get_settings: async () => { const { db } = await view(); return Object.fromEntries(KNOWN_SETTINGS.map(k => [k, setting(db, k)])); },
     set_setting: setSetting,
-    cloud_connect: cloudConnect,
 
     list_conversations: async () => (await view()).db.conversations.slice().sort((a, b) => b.id - a.id),
     get_messages: async a => { const { db } = await view(); return db.messages.filter(m => m.conversation_id === a.conversationId).map(m => shape(db, m)); },
@@ -502,6 +487,11 @@ export function createEngine(deps: Deps) {
       return `data:${found.mime};base64,${data}`;
     },
     send_message: sendMessage,
+    // The folder and computer tools are only in the installed computer app.
+    agent_state: () => ({ running: false, activity: '', ask: null }),
+    agent_answer: () => {},
+    agent_stop: () => {},
+    agent_pick_folder: () => { throw new Error(NOT_HERE); },
 
     list_missions: async () => (await view()).db.missions.slice().sort((a, b) => b.id - a.id),
     add_mission: a => { const title = text(a.title).trim(); need(title, 'Title is empty'); return change(db => { db.missions.push({ id: db.nextId++, title, status: 'todo', created: stamp(now()) }); }); },
@@ -563,9 +553,7 @@ export function createEngine(deps: Deps) {
     google_connect: () => { throw new Error(NOT_HERE); },
     github_connect: () => { throw new Error(NOT_HERE); },
 
-    // The free AI needs no sign-in, and a web page is always the newest version once reloaded.
-    basic_status: () => true,
-    basic_sign_in: () => {},
+    // A web page is always the newest version once reloaded.
     update_check: () => null,
     update_install: () => {},
 
@@ -585,12 +573,11 @@ export function createEngine(deps: Deps) {
     },
 
     get_stats: async () => {
-      const { db, keys } = await view();
+      const { db } = await view();
       return {
         cpu: 0, memory: 0, storage: await (deps.usage?.() ?? 0),
         conversations: db.conversations.length, messages: db.messages.length,
         missions_open: db.missions.filter(m => m.status !== 'done').length, missions_total: db.missions.length,
-        providers_connected: PROVIDERS.filter(p => connected(db, keys, p)).length,
       };
     },
   };

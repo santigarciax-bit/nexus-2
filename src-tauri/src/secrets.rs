@@ -41,6 +41,16 @@ pub fn delete(name: &str) -> crate::CmdResult<()> {
     store::delete(&current(name))
 }
 
+/// Removes a deleted account's key from the system vault. Android keeps keys in a file instead, and
+/// has no admin to delete accounts with.
+pub fn forget(scope: &str, name: &str) -> crate::CmdResult<()> {
+    #[cfg(not(target_os = "android"))]
+    vault::delete(&scoped(scope, name))?;
+    #[cfg(target_os = "android")]
+    let _ = (scope, name);
+    Ok(())
+}
+
 #[cfg(not(target_os = "android"))]
 mod vault {
     use crate::{err, CmdResult, SERVICE};

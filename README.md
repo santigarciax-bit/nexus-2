@@ -6,10 +6,10 @@ N.E.X.U.S. (Nexus Intelligence System) is a desktop AI app for Windows, macOS, L
 
 ## What it does
 
-- Chat with NexAi Cloud, OpenRouter or two more OpenAI-compatible services (including a local server such as Ollama), with automatic fallback.
+- Chat with Atom 1, the built-in AI with web search: no keys or setup. If one Atom model is busy, another Atom model answers.
 - Agents, a knowledge base, missions, voice conversation, image generation and plug-ins (`/commands` and web hooks).
 - Read-only connectors: GitHub, Gmail, Google Calendar, Google Drive, Notion, Linear and Slack.
-- Keys are kept in your system's secure vault; chats and notes stay on your computer. What you ask is sent to whichever service answers.
+- Keys are kept in your system's secure vault; chats and notes stay on your computer. What you ask is sent to Atom's service and the free AI providers behind it.
 
 ## Develop
 
@@ -53,7 +53,7 @@ The **Phone and tablet builds** workflow (`.github/workflows/mobile.yml`) makes 
 - **Android:** copy `NEXUS-android.apk` to the phone and open it (allow installing from that app when asked). Without your own signing key every build is signed with a one-off test key, so remove the old app before installing a newer one. To keep one key, add the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS`.
 - **iPhone and iPad:** Apple only runs signed apps. `NEXUS-ios-unsigned.ipa` has to be signed for your device first, with Xcode or a sideloading tool and your own Apple ID (a free one lasts 7 days), or through a paid Apple Developer account for TestFlight or the App Store. `NEXUS-ios-simulator.app.zip` runs in Xcode's Simulator without signing.
 
-Differences from computers: no Basic mode (add your own API key), no in-app updates, no Google or one-click GitHub sign-in (paste a GitHub token), and Android cannot save pictures out of the app yet. On Android, keys are kept in the app's private storage, not a hardware-backed keystore.
+Differences from computers: no in-app updates, no Google or one-click GitHub sign-in (paste a GitHub token), and Android cannot save pictures out of the app yet. On Android, keys are kept in the app's private storage, not a hardware-backed keystore.
 
 ## Installer look
 
@@ -65,9 +65,9 @@ Windows (NSIS and MSI) and the macOS DMG show the atom artwork; Linux packages h
 
 macOS shows "damaged and can't be opened" for apps that aren't notarized by Apple. Fix: drag the app to Applications, then run `xattr -cr "/Applications/N.E.X.U.S. 2.0.app"` in Terminal and open it again (or right-click the app, then Open). Builds from v0.1.1 are ad-hoc signed; full removal of the warning needs an Apple Developer ID and notarization.
 
-## Basic and Advanced modes
+## Atom 1
 
-**Basic** (Settings → Basic) needs no API keys: sign in once and the app relays each question to https://project-nexus-ai.base44.app in a hidden window and brings the answer back. Connectors and speech recognition are not available in this mode. **Advanced** uses your own API keys with automatic fallback.
+Atom is the only AI in the app. Its service is a Cloudflare Worker (`worker/atom/`) that runs free models on OpenRouter and Cloudflare Workers AI, searches the web, reads pictures and turns speech into words. Test it with `node --experimental-strip-types worker/atom/test.ts` and publish it with `npx wrangler deploy` from that folder.
 
 ## Releasing an update
 

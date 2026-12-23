@@ -1,17 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addressNote, systemStatus } from '../src/status.ts';
+import { addressNote, STATUS } from '../src/status.ts';
 
-test('Basic mode does not ask for keys', () => {
-  assert.deepEqual(systemStatus('basic', true, 0), { ready: true, pill: 'Basic mode · signed in', core: 'Online' });
-  assert.deepEqual(systemStatus('basic', false, 0), { ready: false, pill: 'Basic mode · sign in needed', core: 'Sign in needed' });
-  assert.deepEqual(systemStatus('basic', null, 0), { ready: false, pill: 'Basic mode', core: 'Checking…' });
-});
-
-test('Advanced mode counts providers and is not ready with none', () => {
-  assert.deepEqual(systemStatus('advanced', null, 0), { ready: false, pill: 'No providers connected', core: 'Needs a key' });
-  assert.deepEqual(systemStatus('advanced', null, 1), { ready: true, pill: '1 provider connected', core: 'Online' });
-  assert.deepEqual(systemStatus('advanced', null, 2), { ready: true, pill: '2 providers connected', core: 'Online' });
+test('the dashboard says Atom is ready: there is no key or mode to set up', () => {
+  assert.deepEqual(STATUS, { ready: true, pill: 'Atom 1 · Ready', core: 'Online' });
 });
 
 test('saving an address says when its old key was removed', () => {

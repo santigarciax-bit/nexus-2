@@ -25,7 +25,7 @@ function setup(more: Partial<Deps> = {}, answer: (sent: Sent) => Response | Prom
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
 const say = (text: string) => json({ choices: [{ message: { content: text } }] });
 const ask = (content: string, more: Record<string, unknown> = {}) => ({ conversationId: null, content, provider: 'auto', agentId: null, useKnowledge: false, voice: false, style: null, attachments: [], shown: null, ...more });
-const FREE = 'https://text.pollinations.ai/openai';
+const CHAT = 'https://atom-1-bigbang.santi-garciax-a2c.workers.dev/v1/chat/completions';
 
 test('every command the screens use has an answer in the browser', async () => {
   const api = readFileSync(new URL('../src/api.ts', import.meta.url), 'utf8');
@@ -38,14 +38,10 @@ test('every command the screens use has an answer in the browser', async () => {
   }
 });
 
-test('without keys the web app starts in Basic mode, and a saved key starts it in Advanced', async () => {
-  const fresh = setup();
-  assert.equal((await fresh.invoke('get_settings')).mode, 'basic');
-  const keyed = setup();
-  await keyed.invoke('set_key', { provider: 'openrouter', key: '  sk-test  ' });
-  assert.equal((await keyed.invoke('get_settings')).mode, 'advanced');
-  await keyed.invoke('set_setting', { key: 'mode', value: 'basic' });
-  assert.equal((await keyed.invoke('get_settings')).mode, 'basic');
+test('there is one AI and no modes to choose between', async () => {
+  const { invoke } = setup();
+  assert.equal((await invoke('get_settings')).mode, undefined);
+  await assert.rejects(invoke('set_setting', { key: 'mode', value: 'advanced' }), /Unknown setting/);
 });
 
 test('a new browser gets the starter agents and plug-ins', async () => {
@@ -117,66 +113,51 @@ test('a key stays with the site it was saved for', async () => {
   await assert.rejects(invoke('set_setting', { key: 'nonsense', value: 'x' }), /Unknown setting/);
 });
 
-test('Basic mode asks the free AI with the chat so far and saves the answer', async () => {
+test('a chat goes to Atom with the chat so far, and the answer is saved', async () => {
   let n = 0;
   const { invoke, calls } = setup({}, () => say(`answer ${++n}`));
   const first = await invoke('send_message', ask('Hello there'));
   assert.equal(first.message.content, 'answer 1');
-  assert.equal(first.message.provider, 'basic');
+  assert.equal(first.message.provider, 'atom');
   const second = await invoke('send_message', ask('And again', { conversationId: first.conversation_id }));
   assert.equal(second.conversation_id, first.conversation_id);
-  assert.equal(calls[1].url, FREE);
+  assert.equal(calls[1].url, CHAT);
   assert.equal(calls[1].headers.get('authorization'), null);
   assert.deepEqual(calls[1].body.messages.slice(1).map((m: any) => [m.role, m.content]), [['user', 'Hello there'], ['assistant', 'answer 1'], ['user', 'And again']]);
   assert.equal((await invoke('list_conversations'))[0].title, 'Hello there');
   assert.equal((await invoke('get_messages', { conversationId: first.conversation_id })).length, 4);
 });
 
-test('a long chat is trimmed to what the free AI accepts, newest words kept', async () => {
-  const { invoke, calls } = setup({}, () => say('y'.repeat(6000)));
-  await invoke('save_note', { id: null, title: 'zebra facts', content: 'zebra '.repeat(3000) });
+test('only the latest messages are sent, and a long question arrives whole', async () => {
+  const { invoke, calls } = setup({}, () => say('y'));
   let id: number | null = null;
-  for (let i = 0; i < 6; i++) id = (await invoke('send_message', ask(`zebra question ${i} ` + 'x'.repeat(3000), { conversationId: id, useKnowledge: true }))).conversation_id;
+  for (let i = 0; i < 9; i++) id = (await invoke('send_message', ask(`question ${i}`, { conversationId: id }))).conversation_id;
+  await invoke('send_message', ask('z'.repeat(20000), { conversationId: id }));
   const sent = calls.at(-1)!.body.messages;
-  assert.ok(JSON.stringify(sent).length < 16000, String(JSON.stringify(sent).length));
-  assert.match(sent.at(-1).content, /^zebra question 5 /);
+  assert.equal(sent.length, 13);
+  assert.equal(sent.at(-1).content.length, 20000);
   assert.equal(sent[0].role, 'system');
-  await assert.rejects(invoke('send_message', ask('z'.repeat(20000))), /too long/);
 });
 
-test('a message that gets no answer is not kept', async () => {
-  const { invoke } = setup({}, () => json({ error: { message: 'busy' } }, 503));
-  await assert.rejects(invoke('send_message', ask('lost?')), /free AI/);
+test('a message that gets no answer is not kept, and no other service is asked', async () => {
+  const { invoke, calls } = setup({}, () => json({ error: { message: 'busy' } }, 503));
+  await invoke('set_key', { provider: 'openrouter', key: 'k' });
+  await assert.rejects(invoke('send_message', ask('lost?')), /busy/);
+  assert.deepEqual(calls.map(c => c.url), [CHAT]);
   assert.equal((await invoke('list_conversations')).length, 0);
 });
 
-test('Basic mode takes text files but not pictures', async () => {
+test('text files are read out to Atom and can be opened again', async () => {
   const { invoke, calls } = setup();
   const data = btoa('line one');
-  await assert.rejects(invoke('send_message', ask('see', { attachments: [{ name: 'a.png', mime: 'image/png', data }] })), /Advanced/);
   const r = await invoke('send_message', ask('read this', { attachments: [{ name: 'a.txt', mime: 'text/plain', data }] }));
   assert.match(calls.at(-1)!.body.messages.at(-1).content, /\[Attached file: a\.txt\]\nline one/);
   const [mine] = await invoke('get_messages', { conversationId: r.conversation_id });
   assert.equal(await invoke('get_attachment', { id: mine.attachments[0].id }), `data:text/plain;base64,${data}`);
 });
 
-test('Advanced mode uses the key and model, and moves on when a service fails', async () => {
-  const { invoke, calls } = setup({}, sent => sent.url.startsWith('https://openrouter.ai') ? say('from openrouter') : json({ error: { message: 'down' } }, 500));
-  await invoke('set_setting', { key: 'url_custom1', value: 'https://a.example/v1' });
-  await invoke('set_setting', { key: 'model_custom1', value: 'first' });
-  await invoke('set_key', { provider: 'custom1', key: 'k1' });
-  await invoke('set_key', { provider: 'openrouter', key: 'k2' });
-  await invoke('set_setting', { key: 'order', value: 'custom1,openrouter' });
-  const r = await invoke('send_message', ask('hi'));
-  assert.equal(r.message.provider, 'openrouter');
-  assert.deepEqual(calls.map(c => [c.url, c.headers.get('authorization')]), [['https://a.example/v1/chat/completions', 'Bearer k1'], ['https://openrouter.ai/api/v1/chat/completions', 'Bearer k2']]);
-  await assert.rejects(invoke('send_message', ask('hi', { provider: 'custom1' })), /custom1: HTTP 500: down/);
-  await assert.rejects(invoke('send_message', ask('hi', { provider: 'nexai' })), /isn't set up/);
-});
-
 test('an agent and matching notes reach the AI', async () => {
   const { invoke, calls } = setup();
-  await invoke('set_key', { provider: 'openrouter', key: 'k' });
   await invoke('save_note', { id: null, title: 'Pets', content: 'The cat is called Miso.' });
   const atlas = (await invoke('list_agents'))[0];
   await invoke('send_message', ask('What is the cat called?', { agentId: atlas.id, useKnowledge: true }));
@@ -192,11 +173,11 @@ test('the AI can look things up in a connected account, and only that', async ()
     if (sent.url.startsWith('https://api.github.com/user/repos')) return json([{ full_name: 'me/app', description: 'An app' }]);
     return say(++turn === 1 ? '<tool>{"name":"github_my_repos","args":{}}</tool>' : 'You have me/app.');
   });
-  await invoke('set_key', { provider: 'openrouter', key: 'k' });
   await invoke('connector_set_token', { id: 'github', token: 'ghp_x' });
   const r = await invoke('send_message', ask('list my repos'));
   assert.equal(r.message.content, 'You have me/app.\n\n(Used GitHub)');
   assert.match(calls.at(-1)!.body.messages.at(-1).content, /me\/app.*An app/s);
+  assert.equal(calls.at(-1)!.body.search, false, 'what was looked up is never searched for on the web');
   const list = await invoke('connector_status');
   assert.deepEqual(list.map((c: any) => c.id), ['github', 'notion', 'linear', 'slack']);
   assert.equal(list[0].connected, true);
@@ -217,19 +198,11 @@ test('Slack gets its token in the form body, so the browser may send it', async 
   assert.match(String(calls[0].body), /token=xoxb-1/);
 });
 
-test('speech goes to the chosen service, and raw sound comes back playable', async () => {
-  const { invoke, calls } = setup({}, sent => sent.url.endsWith('/audio/speech')
-    ? new Response(new Uint8Array([0, 1, 2, 3, 250, 251]), { headers: { 'content-type': 'audio/pcm' } })
-    : say(' hello '));
-  await invoke('set_key', { provider: 'openrouter', key: 'k' });
-  await invoke('set_setting', { key: 'stt_source', value: 'openrouter' });
+test('speech is turned into words by Atom, with no key', async () => {
+  const { invoke, calls } = setup({}, () => json({ text: ' hello ' }));
+  await invoke('set_setting', { key: 'stt_source', value: 'atom' });
   assert.equal(await invoke('transcribe', { audioB64: 'A'.repeat(400) }), 'hello');
-  assert.equal(calls[0].body.messages[0].content[1].type, 'input_audio');
-  const url: string = await invoke('synthesize', { text: 'Hi' });
-  assert.match(url, /^data:audio\/wav;base64,/);
-  const wav = Buffer.from(url.split(',')[1], 'base64');
-  assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
-  assert.equal(wav.length, 44 + 6);
+  assert.equal(calls[0].url, CHAT.replace('chat/completions', 'audio/transcriptions'));
 });
 
 test('a picture is made, kept and removed', async () => {
@@ -278,7 +251,6 @@ test('what was saved in the old web app is brought over once', async () => {
   assert.equal((await invoke('list_notes'))[0].title, 'Old note');
   assert.ok((await invoke('list_plugins')).some((p: any) => p.command === 'poem-maker'));
   const s = await invoke('get_settings');
-  assert.equal(s.mode, 'advanced');
   assert.equal(s.model_openrouter, 'old/model');
   assert.equal(s.url_custom1, 'https://c1.example/v1');
   assert.equal(s.cloud_url, 'https://cloud.example');

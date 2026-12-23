@@ -1,17 +1,18 @@
-export interface AtomModel { id: string; name: string; model: string; blurb: string; vision?: boolean }
+/** `model` is the name's free model on OpenRouter; `cloudflare` is its own model on Cloudflare's free AI. */
+export interface AtomModel { id: string; name: string; model?: string; cloudflare?: string; blurb: string; vision?: boolean }
 
-/** The Atom 1 family: every free model on OpenRouter, each under its own name. */
+/** The Atom 1 family: free models, each under its own name. */
 export const ATOM_MODELS: AtomModel[] = [
-  { id: 'bigbang', name: 'Atom 1 BigBang', model: 'nvidia/nemotron-3-ultra-550b-a55b:free', blurb: 'The flagship. 550B NVIDIA Nemotron Ultra, best answers.' },
+  { id: 'bigbang', name: 'Atom 1 BigBang', cloudflare: '@cf/openai/gpt-oss-120b', blurb: 'The flagship. OpenAI gpt-oss 120B.' },
   { id: 't-rex', name: 'Atom 1 T-Rex', model: 'z-ai/glm-5.3:free', blurb: 'Big and strong all-rounder (GLM 5.3).' },
   { id: 'raptor', name: 'Atom 1 Raptor', model: 'nvidia/nemotron-3.5-lightning:free', blurb: 'Fast. NVIDIA Nemotron Lightning.' },
   { id: 'pterodactyl', name: 'Atom 1 Pterodactyl', model: 'nvidia/nemotron-3.5-super-vl:free', blurb: 'Sees pictures and video. NVIDIA Nemotron Super VL.', vision: true },
   { id: 'supernova', name: 'Atom 1 Supernova', model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', blurb: 'Thinks step by step. NVIDIA Nemotron Nano Omni.', vision: true },
-  { id: 'stegosaurus', name: 'Atom 1 Stegosaurus', model: 'google/gemma-4-31b-it:free', blurb: 'Google Gemma 4 31B. Careful and balanced.', vision: true },
-  { id: 'nebula', name: 'Atom 1 Nebula', model: 'google/gemma-4-26b-a4b-it:free', blurb: 'Google Gemma 4 26B. Quick and capable.', vision: true },
+  { id: 'stegosaurus', name: 'Atom 1 Stegosaurus', model: 'google/gemma-4-31b-it:free', cloudflare: '@cf/google/gemma-4-26b-a4b-it', blurb: 'Google Gemma 4 31B (26B when busy). Careful and balanced.', vision: true },
+  { id: 'nebula', name: 'Atom 1 Nebula', model: 'google/gemma-4-26b-a4b-it:free', cloudflare: '@cf/google/gemma-4-26b-a4b-it', blurb: 'Google Gemma 4 26B. Quick and capable.', vision: true },
   { id: 'spinosaurus', name: 'Atom 1 Spinosaurus', model: 'recursive/flint-v1.1:free', blurb: 'Recursive Flint 1.1.' },
-  { id: 'galaxy', name: 'Atom 1 Galaxy', model: 'scaledown/toolcall:free', blurb: 'Huge memory (1M tokens), built for tool use.' },
-  { id: 'comet', name: 'Atom 1 Comet', model: 'scaledown/toolcall-fast:free', blurb: 'Fast tool-use model.' },
+  { id: 'galaxy', name: 'Atom 1 Galaxy', cloudflare: '@cf/meta/llama-4-scout-17b-16e-instruct', blurb: 'Long documents. Meta Llama 4 Scout.' },
+  { id: 'comet', name: 'Atom 1 Comet', cloudflare: '@cf/zai-org/glm-4.7-flash', blurb: 'Fast. GLM 4.7 Flash.' },
   { id: 'compy', name: 'Atom 1 Compy', model: 'liquid/lfm-3-1.7b:free', blurb: 'Tiny and very fast. Best for simple questions.' },
 ];
 
@@ -23,8 +24,18 @@ export function pickModel(requested: unknown): AtomModel {
   return ATOM_MODELS.find(m => m.id === key) ?? ATOM_MODELS[0];
 }
 
-/** The chosen model first, then the dependable ones, so a busy free model still gets an answer. */
+/**
+ * Who can look at a picture, in order: the chosen name if it sees (otherwise Nebula), then the others that see.
+ * Nebula also has a Cloudflare model that sees, for when OpenRouter can't.
+ */
+export function pictureChain(chosen: AtomModel): AtomModel[] {
+  const byId = (id: string) => ATOM_MODELS.find(m => m.id === id)!;
+  const first = chosen.vision ? chosen : byId('nebula');
+  return [first, ...['pterodactyl', 'supernova', 'nebula'].map(byId).filter(m => m.id !== first.id)];
+}
+
+/** The chosen model first, then other Atom models on both free services, so one that is busy or down is covered by another. */
 export function modelChain(chosen: AtomModel): AtomModel[] {
-  const backups = ['bigbang', 'raptor', 'stegosaurus'].map(id => ATOM_MODELS.find(m => m.id === id)!);
+  const backups = ['raptor', 'comet', 'galaxy', 'stegosaurus'].map(id => ATOM_MODELS.find(m => m.id === id)!);
   return [chosen, ...backups.filter(m => m.id !== chosen.id)];
 }

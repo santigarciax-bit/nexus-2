@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AudioLines, Blocks, Bot, BrainCircuit, ImageIcon, Cpu, Database, Gauge, LayoutDashboard, ListTodo, LockKeyhole, MessageSquare, MessageSquarePlus, Network, Send, Settings2, ShieldCheck, Sparkles, Zap, Menu } from 'lucide-react';
-import { api, errText, inTauri, PROVIDERS, VAULT, type Conversation, type Mission, type Stats } from './api';
+import { invoke } from '@tauri-apps/api/core';
+import { AudioLines, Blocks, Bot, BrainCircuit, ImageIcon, Cpu, Database, Gauge, LayoutDashboard, ListTodo, MessageSquare, MessageSquarePlus, Network, Send, Settings2, ShieldCheck, Sparkles, Zap, Menu } from 'lucide-react';
+import { api, errText, inTauri, VAULT, type Conversation, type Mission, type Stats } from './api';
 import { localStamp } from './when';
-import { systemStatus } from './status';
+import { STATUS } from './status';
 import Chat from './Chat';
 import Agents from './Agents';
 import Knowledge from './Knowledge';
@@ -15,8 +16,9 @@ import UpdateBanner from './UpdateBanner';
 import Feedback from './Feedback';
 import RemoteMenu from './RemoteMenu';
 import { MOBILE } from './device';
-import { WEB, WEB_MODEL } from './platform';
+import { WEB } from './platform';
 import ConfirmBox from './ConfirmBox';
+import AgentBox from './AgentBox';
 import { useBack } from './useBack';
 
 const nav = [['Command center', LayoutDashboard], ['Conversations', MessageSquare], ['Missions', ListTodo], ['Agents', Bot], ['Knowledge base', Database], ['Voice', AudioLines], ['Images', ImageIcon], ['Plug-ins', Blocks], ['Settings', Settings2]] as const;
@@ -28,13 +30,9 @@ export default function App() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [convs, setConvs] = useState<Conversation[]>([]);
   const [missions, setMissions] = useState<Mission[]>([]);
-  const [keys, setKeys] = useState<Record<string, boolean>>({});
   const [prompt, setPrompt] = useState('');
   const [pending, setPending] = useState('');
   const [startAgent, setStartAgent] = useState<number | null>(null);
-  const [basic, setBasic] = useState(false);
-  const [signedIn, setSignedIn] = useState<boolean | null>(null);
-  useEffect(() => { if (basic && page === 'Command center') api.basicStatus().then(setSignedIn).catch(() => setSignedIn(false)); }, [basic, page]);
   const [feedback, setFeedback] = useState(false);
   // Phones and narrow tablets show the sidebar as a slide-out menu.
   const [menu, setMenu] = useState(false);
@@ -45,25 +43,24 @@ export default function App() {
   const [error, setError] = useState('');
 
   const refresh = useCallback(() => {
-    Promise.all([api.stats(), api.conversations(), api.missions(), api.keyStatus(), api.getSettings()])
-      .then(([s, c, m, k, set]) => { setBasic(set.mode === 'basic'); setStats(s); setConvs(c); setMissions(m); setKeys(k); setError(''); })
+    Promise.all([api.stats(), api.conversations(), api.missions()])
+      .then(([s, c, m]) => { setStats(s); setConvs(c); setMissions(m); setError(''); })
       .catch(e => setError(errText(e)));
   }, []);
   useEffect(() => { if (!inTauri()) { setError('Run inside the desktop app: npm run tauri dev'); return; } refresh(); const t = setInterval(refresh, WEB ? 10000 : 3000); return () => clearInterval(t); }, [refresh]);
 
   function submit(e: React.FormEvent) { e.preventDefault(); if (prompt.trim()) { setPending(prompt.trim()); setPrompt(''); setPage('Conversations'); } }
-  const connected = PROVIDERS.filter(p => keys[p.id]);
-  const status = systemStatus(basic ? 'basic' : 'advanced', signedIn, connected.length, WEB, WEB_MODEL);
+  const status = STATUS;
   const date = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date()).toUpperCase();
 
   return <div className={'app-shell' + (menu ? ' menu-open' : '')}>{menu && <div className="menu-shade" onClick={() => setMenu(false)} />}<aside className="sidebar">
     <div className="brand"><div className="brand-mark"><Network size={19} /></div><div><b>N.E.X.U.S.</b><span>INTELLIGENCE SYSTEM</span></div></div>
     <div className="nav-label">WORKSPACE</div>
-    <nav>{nav.filter(([name]) => !(basic && name === 'Agents')).map(([name, Icon]) => <button key={name} onClick={() => { setPage(name); setMenu(false); }} className={'nav-item ' + (page === name ? 'selected' : '')}><Icon size={17} />{name}{name === 'Missions' && !!stats?.missions_open && <span className="nav-count">{stats.missions_open}</span>}</button>)}</nav>
+    <nav>{nav.map(([name, Icon]) => <button key={name} onClick={() => { setPage(name); setMenu(false); }} className={'nav-item ' + (page === name ? 'selected' : '')}><Icon size={17} />{name}{name === 'Missions' && !!stats?.missions_open && <span className="nav-count">{stats.missions_open}</span>}</button>)}</nav>
     <div className="side-bottom"><button className="nav-item feedback-btn" onClick={() => { setFeedback(true); setMenu(false); }}><MessageSquarePlus size={17} />Feedback</button>{(!MOBILE || WEB) && <RemoteMenu />}<div className="secure-note"><ShieldCheck size={16} /><div><b>Private by design</b><small>Keys live in {VAULT}</small></div></div></div>
   </aside><main className="main">
     <UpdateBanner />
-    <ConfirmBox />
+    <ConfirmBox />{!WEB && !MOBILE && <AgentBox />}
     {feedback && <Feedback onClose={() => setFeedback(false)} />}
     <header className="topbar">{(MOBILE || WEB) && <button className="icon-btn menu-btn" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(open => !open)}><Menu size={18} /></button>}<div className="crumb"><span>Workspace</span><span className="slash">/</span><b>{page}</b></div>
       <div className="top-actions"><div className={'system-pill' + (status.ready ? '' : ' off')}><i />{status.pill}</div></div></header>
@@ -86,11 +83,11 @@ export default function App() {
           <div className="suggestions"><span>TRY</span>{['Summarize my missions', 'Research an idea', 'Plan my week'].map(s => <button key={s} onClick={() => setPrompt(s)}>{s}</button>)}</div>
         </div>
         <div className="core-visual"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="orbit orbit-three" /><div className="core"><BrainCircuit size={35} /></div><div className="orbit-dot dot-a" /><div className="orbit-dot dot-b" /><div className="orbit-dot dot-c" /><div className="core-caption"><span>CORE SYSTEM</span><b>{status.core}</b></div></div>
-        <div className="hero-footer">{basic ? <div><span className="foot-label">BASIC MODE</span><div className="provider"><b>Nexus account</b>{signedIn ? <span className="configured green">Signed in</span> : <span className="offline">{signedIn === null ? 'Checking…' : 'Not signed in'}</span>}</div></div> : PROVIDERS.map(p => <div key={p.id}><span className="foot-label">{p.name.toUpperCase()}</span><div className="provider"><b>{p.name}</b>{keys[p.id] ? <span className="configured green">Connected</span> : <span className="offline">Not connected</span>}</div></div>)}
-          <button className="connect-link" onClick={() => setPage('Settings')}><LockKeyhole size={14} /> {basic ? (signedIn ? 'Open Settings' : 'Sign in') : 'Configure providers'}</button></div></section>
+        <div className="hero-footer"><div><span className="foot-label">AI MODEL</span><div className="provider"><b>Atom 1</b><span className="configured green">Ready</span></div></div>
+          <button className="connect-link" onClick={() => setPage('Conversations')}><MessageSquare size={14} /> Choose a model in the chat</button></div></section>
         <div className="section-heading"><div><h3>Live overview</h3><p>Real data from your workspace and this device</p></div></div>
         <section className="stats-grid">{([
-          basic ? ['Nexus account', signedIn ? 'On' : 'Off', signedIn ? 'signed in' : '', <Zap />] as const : ['Providers connected', stats?.providers_connected ?? 0, 'of ' + PROVIDERS.length, <Zap />] as const, ['Missions open', stats?.missions_open ?? 0, 'of ' + (stats?.missions_total ?? 0), <ListTodo />],
+          ['AI model', 'Atom 1', '', <Zap />] as const, ['Missions open', stats?.missions_open ?? 0, 'of ' + (stats?.missions_total ?? 0), <ListTodo />],
           ['Conversations', stats?.conversations ?? 0, (stats?.messages ?? 0) + ' messages', <Database />], ...(MOBILE ? [] : [['CPU load', pct(stats?.cpu ?? 0) + '%', '', <Gauge />] as const])] as const)
           .map(([label, value, sub, icon]) => <div className="stat-card" key={label}><div className="stat-top"><span>{label}</span>{icon}</div><div className="stat-value">{value}{sub && <small> {sub}</small>}</div></div>)}</section>
         <div className="lower-grid">

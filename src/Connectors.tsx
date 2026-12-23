@@ -74,6 +74,6 @@ export default function Connectors() {
         </div>;
       })}
     </div>
-    <p className="muted">Your sign-ins are kept in {VAULT}, never shown in the app and never given to the AI. Anything the AI reads from these services is sent to the AI provider that answers your chat, so only connect accounts you are comfortable with.</p>
+    <p className="muted">Your sign-ins are kept in {VAULT}, never shown in the app and never given to the AI. Anything the AI reads from these services is sent to Atom’s service and the free AI providers behind it, which may keep it, so only connect accounts you are comfortable with.</p>
   </div>;
 }

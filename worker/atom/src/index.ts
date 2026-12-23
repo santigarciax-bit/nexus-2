@@ -1,10 +1,11 @@
 /**
  * Atom 1: the N.E.X.U.S. AI model family (Cloudflare Worker + free models via OpenRouter + web search).
  * POST /v1/chat/completions  { messages, model?, search? }  ->  OpenAI-style completion
+ * POST /v1/audio/transcriptions  { audio: base64 }          ->  { text }
  * GET  /v1/models                                           ->  the Atom 1 family
  */
-import { buildMessages, extractText, MODEL_NAME, sanitize, withSources, type Msg } from './chat.ts';
-import { modelChain, pickModel, ATOM_MODELS, type AtomModel } from './models.ts';
+import { buildMessages, extractText, MODEL_NAME, sanitize, searchText, textOf, withSources, type Msg } from './chat.ts';
+import { modelChain, pickModel, pictureChain, ATOM_MODELS, type AtomModel } from './models.ts';
 import { shouldSearch, webSearch, type Hit } from './search.ts';
 
 interface Env {
@@ -19,7 +20,9 @@ interface Env {
 }
 
 const OPENROUTER = 'https://openrouter.ai/api/v1';
-const CLOUDFLARE_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const WHISPER = '@cf/openai/whisper-large-v3-turbo';
+/** About 3 MB of sound, as base64: a minute of speech. */
+const MAX_AUDIO_CHARS = 4_200_000;
 
 class UpstreamError extends Error {
   status: number;
@@ -28,39 +31,72 @@ class UpstreamError extends Error {
 
 type Via = 'openrouter' | 'cloudflare';
 
+/** Says in the Worker's log why a model gave no answer. Never anything that was asked. */
+const note = (model: string, why: string) => console.warn(`atom: ${model} gave no answer: ${why.slice(0, 400)}`);
+
+async function reason(resp: Response): Promise<string> {
+  const body = await resp.json().catch(() => null) as { error?: { message?: string; metadata?: { raw?: unknown } } } | null;
+  return `HTTP ${resp.status} ${body?.error?.message ?? ''} ${typeof body?.error?.metadata?.raw === 'string' ? body.error.metadata.raw : ''}`.trim();
+}
+
 /**
- * Free capacity, in order: the chosen model and the backups on OpenRouter, then Cloudflare's own free pool.
- * A capped, failing or empty model falls through to the next; the app falls back to the public free AI after that.
+ * Free capacity, in order: the chosen name's own model (on OpenRouter, then on Cloudflare if it has one there), then
+ * other Atom models the same way. A capped, failing or empty one falls through to the next, and the reply names the one
+ * that answered. A message with pictures only goes to models that can see.
  */
-async function complete(env: Env, chosen: AtomModel, build: (name: string) => Msg[]): Promise<{ text: string; used: AtomModel; via: Via }> {
+async function complete(env: Env, chosen: AtomModel, build: (name: string) => Msg[], pictures: boolean): Promise<{ text: string; used: AtomModel; via: Via }> {
   let failure: UpstreamError | null = null;
+  let keyRejected = false;
 
-  if (env.AI_API_KEY) {
-    for (const used of modelChain(chosen)) {
+  const openRouter = (m: AtomModel) => (env.AI_API_KEY && m.model ? [{ used: m, via: 'openrouter' as Via, model: m.model }] : []);
+  const cloudflare = (model: string | undefined, maxTokens: number, used = chosen) => (env.AI && model ? [{ used, via: 'cloudflare' as Via, model, maxTokens }] : []);
+  const [, ...backups] = modelChain(chosen);
+  const seeing = () => {
+    const [first, ...rest] = pictureChain(chosen);
+    // A name that can't see hands the picture to Nebula on Cloudflare, or to the others on OpenRouter.
+    const own = chosen.vision ? [...openRouter(first), ...cloudflare(first.cloudflare, 1500, first)] : cloudflare(first.cloudflare, 1500, first);
+    const last = own.some(t => t.via === 'cloudflare') ? [] : rest.flatMap(m => cloudflare(m.cloudflare, 1500, m)).slice(0, 1);
+    return [...own, ...rest.flatMap(openRouter), ...last];
+  };
+  const tries: { used: AtomModel; via: Via; model: string; maxTokens?: number }[] = pictures ? seeing() : [
+    ...openRouter(chosen),
+    ...cloudflare(chosen.cloudflare, 1500),
+    ...backups.flatMap(m => [...openRouter(m), ...cloudflare(m.cloudflare, 1500, m)]),
+  ];
+
+  for (const { used, via, model, maxTokens } of tries) {
+    if (via === 'cloudflare') {
       try {
-        const resp = await fetch(`${OPENROUTER}/chat/completions`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.AI_API_KEY}` },
-          body: JSON.stringify({ model: used.model, messages: build(used.name), max_tokens: 1500, temperature: 0.4 }),
-          signal: AbortSignal.timeout(40_000),
-        });
-        if (resp.status === 401 || resp.status === 403) { failure = new UpstreamError('The AI key was rejected. Check AI_API_KEY.', 502); break; }
-        if (!resp.ok) { failure = new UpstreamError(resp.status === 429 ? 'The AI is busy right now. Try again in a moment.' : `The model is unavailable (HTTP ${resp.status}).`, resp.status === 429 ? 429 : 502); continue; }
-        const text = extractText(await resp.json());
-        if (text) return { text, used, via: 'openrouter' };
-        failure = new UpstreamError('The model returned an empty answer.', 502);
-      } catch {
-        failure = new UpstreamError('The model took too long or could not be reached.', 502);
+        const text = extractText(await env.AI!.run(model, { messages: build(used.name), max_tokens: maxTokens }));
+        if (text) return { text, used, via };
+        note(model, 'empty answer');
+      } catch (e) {
+        note(model, e instanceof Error ? e.message : 'request failed');
       }
+      failure ??= new UpstreamError('The AI is busy right now. Try again in a moment.', 429);
+      continue;
     }
-  }
-
-  if (env.AI) {
+    if (keyRejected) continue;
     try {
-      const text = extractText(await env.AI.run(CLOUDFLARE_MODEL, { messages: build(chosen.name), max_tokens: 1000 }));
-      if (text) return { text, used: chosen, via: 'cloudflare' };
-    } catch { /* keep the OpenRouter failure, if there is one */ }
-    failure ??= new UpstreamError('The AI is busy right now. Try again in a moment.', 429);
+      const resp = await fetch(`${OPENROUTER}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.AI_API_KEY}` },
+        body: JSON.stringify({ model, messages: build(used.name), max_tokens: 1500, temperature: 0.4 }),
+        // The chosen model gets less time than a backup: when it hangs, someone is already waiting.
+        signal: AbortSignal.timeout(used === chosen ? 25_000 : 40_000),
+      });
+      if (!resp.ok) note(model, await reason(resp));
+      if (resp.status === 401 || resp.status === 403) { failure = new UpstreamError('The AI key was rejected. Check AI_API_KEY.', 502); keyRejected = true; continue; }
+      if (!resp.ok) { failure = new UpstreamError(resp.status === 429 ? 'The AI is busy right now. Try again in a moment.' : `The model is unavailable (HTTP ${resp.status}).`, resp.status === 429 ? 429 : 502); continue; }
+      const data = await resp.json() as { choices?: { finish_reason?: string }[] };
+      const text = extractText(data);
+      if (text) return { text, used, via };
+      note(model, `empty answer (finish: ${data.choices?.[0]?.finish_reason ?? 'unknown'})`);
+      failure = new UpstreamError('The model returned an empty answer.', 502);
+    } catch (e) {
+      note(model, e instanceof Error ? e.name : 'request failed');
+      failure = new UpstreamError('The model took too long or could not be reached.', 502);
+    }
   }
 
   throw failure ?? new UpstreamError('No model is configured.', 502);
@@ -68,13 +104,13 @@ async function complete(env: Env, chosen: AtomModel, build: (name: string) => Ms
 const ORIGIN_OK = /^(https:\/\/santigarciax-bit\.github\.io|http:\/\/localhost(:\d+)?|http:\/\/127\.0\.0\.1(:\d+)?|https?:\/\/tauri\.localhost|tauri:\/\/localhost)$/;
 
 const recent = new Map<string, number[]>();
-function limited(ip: string): boolean {
+function limited(ip: string, max = 12): boolean {
   const now = Date.now();
   const hits = (recent.get(ip) ?? []).filter(t => now - t < 60_000);
   hits.push(now);
   recent.set(ip, hits);
   if (recent.size > 2000) recent.clear();
-  return hits.length > 12;
+  return hits.length > max;
 }
 
 function cors(req: Request): Record<string, string> {
@@ -91,6 +127,24 @@ function json(req: Request, body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...cors(req) } });
 }
 
+/** Speech to words for voice mode. */
+async function transcribe(req: Request, env: Env): Promise<Response> {
+  let body: { audio?: unknown };
+  try { body = await req.json(); } catch { return json(req, { error: { message: 'Invalid JSON' } }, 400); }
+  const audio = body?.audio;
+  if (typeof audio !== 'string' || audio.length > MAX_AUDIO_CHARS || !/^[A-Za-z0-9+/]+={0,2}$/.test(audio)) {
+    return json(req, { error: { message: 'The recording is empty or too long (60 seconds max).' } }, 400);
+  }
+  if (!env.AI) return json(req, { error: { message: 'Speech recognition is not set up.' } }, 503);
+  try {
+    const out = await env.AI.run(WHISPER, { audio }) as { text?: unknown };
+    return json(req, { text: typeof out?.text === 'string' ? out.text.trim() : '' });
+  } catch (e) {
+    note(WHISPER, e instanceof Error ? e.message : 'request failed');
+    return json(req, { error: { message: 'Speech recognition is busy right now. Try again in a moment.' } }, 502);
+  }
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
@@ -98,6 +152,11 @@ export default {
     if (req.method === 'GET' && url.pathname === '/') return json(req, { name: MODEL_NAME, ok: true });
     if (req.method === 'GET' && url.pathname === '/v1/models') {
       return json(req, { models: ATOM_MODELS.map(({ id, name, blurb, vision }) => ({ id, name, blurb, vision: !!vision })) });
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/audio/transcriptions') {
+      // Counted apart from chats, so that talking does not use up the chat limit.
+      if (limited(`voice:${req.headers.get('CF-Connecting-IP') ?? 'unknown'}`, 20)) return json(req, { error: { message: 'Too many requests. Wait a minute and try again.' } }, 429);
+      return transcribe(req, env);
     }
     if (req.method !== 'POST' || url.pathname !== '/v1/chat/completions') return json(req, { error: { message: 'Not found' } }, 404);
 
@@ -108,17 +167,21 @@ export default {
     let body: { messages?: unknown; model?: unknown; search?: boolean };
     try { body = await req.json(); } catch { return json(req, { error: { message: 'Invalid JSON' } }, 400); }
 
-    const { turns, clientSystem } = sanitize(body.messages);
+    const { turns, clientSystem, error } = sanitize(body.messages);
+    if (error) return json(req, { error: { message: error } }, 400);
     const last = turns[turns.length - 1];
     if (!last || last.role !== 'user') return json(req, { error: { message: 'The last message must be from the user.' } }, 400);
     if (!env.AI_API_KEY && !env.AI) return json(req, { error: { message: 'The model is not configured yet (AI_API_KEY is missing).' } }, 503);
 
-    const wantSearch = body.search ?? shouldSearch(last.content);
-    const hits: Hit[] = wantSearch ? await webSearch(last.content, { tavily: env.TAVILY_KEY, googleKey: env.GOOGLE_CSE_KEY, googleCx: env.GOOGLE_CSE_CX }) : [];
+    // A picture question is about the picture: nothing is searched for it.
+    const pictures = Array.isArray(last.content);
+    const query = searchText(textOf(last.content));
+    const wantSearch = !pictures && (body.search ?? shouldSearch(query));
+    const hits: Hit[] = wantSearch ? await webSearch(query, { tavily: env.TAVILY_KEY, googleKey: env.GOOGLE_CSE_KEY, googleCx: env.GOOGLE_CSE_CX }) : [];
 
     let result: Awaited<ReturnType<typeof complete>>;
     try {
-      result = await complete(env, pickModel(body.model), name => buildMessages(turns, clientSystem, hits, new Date(), name));
+      result = await complete(env, pickModel(body.model), name => buildMessages(turns, clientSystem, hits, new Date(), name), pictures);
     } catch (e) {
       const err = e instanceof UpstreamError ? e : new UpstreamError('The model could not be reached.', 502);
       return json(req, { error: { message: err.message } }, err.status);

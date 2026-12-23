@@ -54,11 +54,10 @@ fn set(db: &Connection, key: &str, value: &str) {
     db.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2", params![key, value]).unwrap();
 }
 
-/// A fresh database in Advanced mode, with the given keyless services set up.
+/// A fresh database, with the given keyless services saved.
 fn app_db(services: &[(&str, &str)]) -> Mutex<Connection> {
     let db = Connection::open_in_memory().unwrap();
     init_db(&db).unwrap();
-    set(&db, "mode", "advanced");
     set(&db, "connectors_auto", "0");
     for (service, url) in services {
         set(&db, &format!("url_{service}"), url);
@@ -68,11 +67,18 @@ fn app_db(services: &[(&str, &str)]) -> Mutex<Connection> {
 }
 
 fn turn(content: &str) -> Turn {
-    Turn { content: content.into(), provider: "auto".into(), ..Turn::default() }
+    Turn { content: content.into(), ..Turn::default() }
 }
 
 fn send(db: &Mutex<Connection>, turn: Turn) -> CmdResult<ChatReply> {
-    tauri::async_runtime::block_on(run_turn(None, db, &reqwest::Client::new(), &|_| None, turn))
+    tauri::async_runtime::block_on(run_turn(db, &reqwest::Client::new(), &Gate::new(), turn))
+}
+
+/// A database whose Atom address is a stand-in on this computer.
+fn atom_db(url: &str) -> Mutex<Connection> {
+    let db = app_db(&[]);
+    set(&db.lock().unwrap(), "atom_url", url);
+    db
 }
 
 fn count(db: &Mutex<Connection>, table: &str) -> i64 {
@@ -88,7 +94,7 @@ fn text_of(db: &Mutex<Connection>, sql: &str) -> String {
 #[test]
 fn a_failed_first_message_leaves_no_ghost_chat() {
     let service = fake(vec![broken()]);
-    let db = app_db(&[("custom1", &service.url)]);
+    let db = atom_db(&service.url);
     assert!(send(&db, turn("hello")).is_err());
     assert_eq!((count(&db, "conversations"), count(&db, "messages")), (0, 0));
 }
@@ -96,7 +102,7 @@ fn a_failed_first_message_leaves_no_ghost_chat() {
 #[test]
 fn a_failed_message_leaves_an_existing_chat_as_it_was() {
     let service = fake(vec![says("hi"), broken()]);
-    let db = app_db(&[("custom1", &service.url)]);
+    let db = atom_db(&service.url);
     let chat = send(&db, turn("hello")).unwrap().conversation_id;
     assert!(send(&db, Turn { conversation_id: Some(chat), ..turn("again") }).is_err());
     assert_eq!((count(&db, "conversations"), count(&db, "messages")), (1, 2));
@@ -105,7 +111,7 @@ fn a_failed_message_leaves_an_existing_chat_as_it_was() {
 #[test]
 fn a_plug_in_command_is_shown_as_typed_while_the_ai_gets_the_full_text() {
     let service = fake(vec![says("short version"), says("sure")]);
-    let db = app_db(&[("custom1", &service.url)]);
+    let db = atom_db(&service.url);
     let expanded = "Summarize the following in a few clear bullet points:\n\nthe long text";
     let chat = send(&db, Turn { shown: Some("/summarize the long text".into()), ..turn(expanded) }).unwrap().conversation_id;
     assert_eq!(text_of(&db, "SELECT title FROM conversations"), "/summarize the long text");
@@ -114,38 +120,6 @@ fn a_plug_in_command_is_shown_as_typed_while_the_ai_gets_the_full_text() {
     let seen = service.seen.lock().unwrap();
     assert!(seen[0].contains("Summarize the following"));
     assert!(seen[1].contains("Summarize the following"), "later turns still tell the AI what was asked");
-}
-
-fn agent_with(db: &Mutex<Connection>, service: &str) -> i64 {
-    let db = db.lock().unwrap();
-    db.execute("INSERT INTO agents(name,role,instructions,provider) VALUES('Test','Helper','',?1)", [service]).unwrap();
-    db.last_insert_rowid()
-}
-
-#[test]
-fn an_agent_whose_service_is_not_set_up_uses_another() {
-    let service = fake(vec![says("answered by the other one")]);
-    let db = app_db(&[("custom1", &service.url)]);
-    let agent = agent_with(&db, "openrouter");
-    let reply = send(&db, Turn { agent_id: Some(agent), ..turn("hello") }).expect("falls back");
-    assert_eq!(reply.message.provider.as_deref(), Some("custom1"));
-}
-
-#[test]
-fn an_agent_whose_service_is_set_up_never_sends_the_chat_elsewhere() {
-    let mine = fake(vec![broken()]);
-    let other = fake(vec![says("should not be asked")]);
-    let db = app_db(&[("custom1", &mine.url), ("custom2", &other.url)]);
-    let agent = agent_with(&db, "custom1");
-    assert!(send(&db, Turn { agent_id: Some(agent), ..turn("private") }).is_err());
-    assert!(other.seen.lock().unwrap().is_empty());
-}
-
-#[test]
-fn choosing_a_service_that_is_not_set_up_says_so() {
-    let db = app_db(&[]);
-    let e = send(&db, Turn { provider: "openrouter".into(), ..turn("hello") }).err().unwrap();
-    assert!(e.contains("isn't set up"), "{e}");
 }
 
 #[test]
@@ -251,7 +225,7 @@ fn text_far_down_a_long_note_is_found() {
 #[test]
 fn a_follow_up_question_keeps_the_notes_of_the_one_before() {
     let service = fake(vec![says("two years"), says("it covers parts")]);
-    let db = app_db(&[("custom1", &service.url)]);
+    let db = atom_db(&service.url);
     note(&db.lock().unwrap(), "Warranty", "The warranty lasts two years and covers parts.");
     let first = Turn { use_knowledge: true, ..turn("how long is the warranty?") };
     let chat = send(&db, first).unwrap().conversation_id;
@@ -358,12 +332,83 @@ fn keys_kept_in_a_file_survive_a_restart_and_can_be_removed() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+// ---------- Atom 1, the only AI ----------
+
 #[test]
-fn phones_always_use_your_own_keys() {
-    // Basic mode needs a second hidden window, which iOS and Android do not have.
-    assert_eq!(mode_for("basic", false, true), "advanced");
-    assert_eq!(mode_for("", false, true), "advanced");
-    assert_eq!(mode_for("basic", true, false), "basic");
-    assert_eq!(mode_for("", false, false), "basic");
-    assert_eq!(mode_for("", true, false), "advanced");
+fn every_chat_goes_to_atom_without_a_key() {
+    let service = fake(vec![says("from atom")]);
+    let db = atom_db(&service.url);
+    set(&db.lock().unwrap(), "model_atom", "t-rex");
+    let reply = send(&db, turn("hello")).unwrap();
+    assert_eq!(reply.message.content, "from atom");
+    assert_eq!(reply.message.provider.as_deref(), Some("atom"));
+    let seen = service.seen.lock().unwrap();
+    assert!(seen[0].starts_with("POST /chat/completions"), "{}", seen[0]);
+    assert!(seen[0].contains(r#""model":"t-rex""#), "{}", seen[0]);
+    assert!(!seen[0].to_lowercase().contains("authorization:"));
+    assert!(!seen[0].contains(r#""search""#), "Atom decides by itself whether to search the web");
+}
+
+#[test]
+fn atom_starts_on_bigbang() {
+    let service = fake(vec![says("hi")]);
+    let db = atom_db(&service.url);
+    send(&db, turn("hello")).unwrap();
+    assert!(service.seen.lock().unwrap()[0].contains(r#""model":"bigbang""#));
+}
+
+#[test]
+fn an_agent_keeps_its_character_and_atom_answers_whatever_service_it_once_named() {
+    let service = fake(vec![says("as the agent")]);
+    let db = atom_db(&service.url);
+    let agent = {
+        let db = db.lock().unwrap();
+        db.execute("INSERT INTO agents(name,role,instructions,provider) VALUES('Vega','Helper','','custom2')", []).unwrap();
+        db.last_insert_rowid()
+    };
+    let reply = send(&db, Turn { agent_id: Some(agent), ..turn("hello") }).unwrap();
+    assert_eq!(reply.message.provider.as_deref(), Some("atom"));
+    assert!(service.seen.lock().unwrap()[0].contains("Your name is Vega"));
+}
+
+#[test]
+fn after_a_look_up_atom_is_told_not_to_search_the_web_with_it() {
+    let service = fake(vec![says("ok")]);
+    let none = Pics { at: 0, items: &[] };
+    let history = [("user".to_string(), "what is in my repo".to_string())];
+    let text = tauri::async_runtime::block_on(call_atom(&reqwest::Client::new(), &service.url, "bigbang", "sys", &history, &none, true)).unwrap();
+    assert_eq!(text, "ok");
+    assert!(service.seen.lock().unwrap()[0].contains(r#""search":false"#));
+}
+
+#[test]
+fn speech_is_turned_into_words_by_atom() {
+    let service = fake(vec![(200, "", json!({"text": " hello "}).to_string())]);
+    let audio = B64.encode([7u8; 400]);
+    let words = tauri::async_runtime::block_on(atom_transcribe(&reqwest::Client::new(), &service.url, &audio)).unwrap();
+    assert_eq!(words, "hello");
+    let seen = service.seen.lock().unwrap();
+    assert!(seen[0].starts_with("POST /audio/transcriptions"), "{}", seen[0]);
+    assert!(seen[0].contains(&audio));
+}
+
+#[test]
+fn the_atom_menu_lists_what_the_service_offers_and_there_are_no_modes() {
+    let list = json!({"models": [{"id": "bigbang", "name": "Atom 1 BigBang", "blurb": "Best", "vision": false}]});
+    let service = fake(vec![(200, "", list.to_string())]);
+    let models = tauri::async_runtime::block_on(atom_model_list(&reqwest::Client::new(), &service.url)).unwrap();
+    assert_eq!(models, list["models"]);
+    assert!(KNOWN_SETTINGS.contains(&"model_atom"), "the choice can be saved");
+    assert!(!KNOWN_SETTINGS.contains(&"atom_url"), "the screen cannot redirect Atom");
+    assert!(!KNOWN_SETTINGS.contains(&"mode"), "there is no Basic or Advanced");
+}
+
+#[test]
+fn atom_gets_the_picture() {
+    let service = fake(vec![says("a red square")]);
+    let db = atom_db(&service.url);
+    let picture = AttachmentIn { name: "a.png".into(), mime: "image/png".into(), data: B64.encode([1u8, 2, 3]) };
+    let reply = send(&db, Turn { attachments: vec![picture], ..turn("what is this?") }).unwrap();
+    assert_eq!(reply.message.content, "a red square");
+    assert!(service.seen.lock().unwrap()[0].contains("data:image/png;base64,AQID"));
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { FileText, Mic, Paperclip, Plus, Send, Square, Trash2, Volume2, X } from 'lucide-react';
-import { api, errText, providerName, PROVIDERS, type Agent, type AttachmentMeta, type Conversation, type Message, type Plugin } from './api';
+import { api, errText, providerName, type Agent, type AttachmentMeta, type Conversation, type Message, type Plugin } from './api';
 import { MAX_FILES, readAttachment, type Pending } from './attach';
 import { filesThatFit, restoreDraft, isSendKey, showsSend, type Pos } from './chatLogic';
 import { HOOK_RULE, safeHookUrl } from './webhookUrl';
@@ -8,7 +8,12 @@ import ReplyText from './ReplyText';
 import { canReadHere, loadTts, setTtsErrorHandler, speak, startRecording, stopSpeaking } from './voice';
 import { MOBILE } from './device';
 import { WEB } from './platform';
+import AtomModelSelect from './AtomModelSelect';
 import AtomPicker from './AtomPicker';
+
+// The folder and computer tools are in the installed computer app; the screen and mouse ones on Windows only.
+const CAN_WORK = !WEB && !MOBILE;
+const CAN_CONTROL = CAN_WORK && navigator.userAgent.includes('Windows');
 
 /** A picture from the chat, fetched when it scrolls into use. */
 function Picture({ a }: { a: AttachmentMeta }) {
@@ -21,6 +26,10 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
   const [agents, setAgents] = useState<Agent[]>([]);
   const [agentId, setAgentId] = useState<number | null>(null);
   const [useKb, setUseKb] = useState(true);
+  const [useFolder, setUseFolder] = useState(() => CAN_WORK && localStorage.getItem('nexus.atomFolder') === '1');
+  const [useComputer, setUseComputer] = useState(false);
+  const [folder, setFolder] = useState('');
+  useEffect(() => { if (CAN_WORK) api.getSettings().then(s => { setFolder(s.atom_folder ?? ''); if (!s.atom_folder) setUseFolder(false); }).catch(() => {}); }, []);
   const [plugins, setPlugins] = useState<Plugin[]>([]);
   const [autoSpeak, setAutoSpeak] = useState(false);
   const [aloud, setAloud] = useState(canReadHere);
@@ -31,9 +40,6 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
   const [current, setCurrent] = useState<number | null>(null);
   const [msgs, setMsgs] = useState<Message[]>([]);
   const [text, setText] = useState('');
-  const [provider, setProvider] = useState('auto');
-  const [basic, setBasic] = useState(false);
-  useEffect(() => { api.getSettings().then(s => setBasic(s.mode === 'basic')).catch(() => {}); }, []);
   const [busy, setBusy] = useState(false);
   // Which chat is on screen, so a reply that arrives late never pulls the person away from another one.
   const view = useRef(0);
@@ -77,6 +83,18 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
     return `Result from the “${p.name}” plug-in:\n${out}\n\nUser request: ${input}`;
   }
 
+  async function switchFolder(on: boolean) {
+    setError('');
+    if (on && !folder) {
+      try {
+        const chosen = await api.agentPickFolder();
+        if (!chosen) return;
+        setFolder(chosen);
+      } catch (e) { setError(errText(e)); return; }
+    }
+    setUseFolder(on); localStorage.setItem('nexus.atomFolder', on ? '1' : '0');
+  }
+
   async function toggleMic() {
     if (recording && rec.current) {
       setRecording(false); setTranscribing(true);
@@ -118,9 +136,11 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
     try { content = await expand(typed); } catch (err) { setError(errText(err)); setBusy(false); setWaiting(null); return; }
     const sending = pending;
     setText(''); setPending([]);
+    const work = { folder: useFolder, computer: useComputer };
+    setUseComputer(false);   // computer control is switched on for one message at a time
     setMsgs(m => [...m, { id: -Date.now(), role: 'user', content: typed, provider: null, created: '', attachments: sending.map((p, i) => ({ id: -1 - i, name: p.name, mime: p.mime })) }]);
     try {
-      const r = await api.send(current, content, provider, current === null && !basic ? agentId : null, useKb, false, '', sending.map(({ name, mime, data }) => ({ name, mime, data })), typed === content ? undefined : typed);
+      const r = await api.send(current, content, current === null ? agentId : null, useKb, false, '', sending.map(({ name, mime, data }) => ({ name, mime, data })), typed === content ? undefined : typed, work);
       if (onScreen()) {
         onScreenId.current = r.conversation_id; setCurrent(r.conversation_id);
         if (autoSpeak) speak(r.message.content);
@@ -143,14 +163,13 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
     refresh(); onChanged();
   }
 
-  // Agents are an Advanced-mode feature: the Basic website only ever answers as Nexus.
-  const speaker = (!basic && agents.find(a => a.id === agentId)?.name) || 'N.E.X.U.S.';
+  const speaker = agents.find(a => a.id === agentId)?.name || 'N.E.X.U.S.';
 
   return <div className="chat-layout">
     <div className="chat-list">
       <button className="button-secondary" onClick={() => { open(null); }}><Plus size={15} /> New chat</button>
       {convs.map(c => <div key={c.id} className={'chat-item ' + (c.id === current ? 'selected' : '')} onClick={() => open(c.id)}>
-        <span>{!basic && c.agent_id ? (agents.find(a => a.id === c.agent_id)?.name ?? '') + ' · ' : ''}{c.title}</span><button className={'icon-btn small' + (confirming === c.id ? ' danger' : '')} aria-label={confirming === c.id ? 'Confirm delete' : 'Delete conversation'} title={confirming === c.id ? `${MOBILE ? 'Tap' : 'Click'} again to delete` : 'Delete'}
+        <span>{c.agent_id ? (agents.find(a => a.id === c.agent_id)?.name ?? '') + ' · ' : ''}{c.title}</span><button className={'icon-btn small' + (confirming === c.id ? ' danger' : '')} aria-label={confirming === c.id ? 'Confirm delete' : 'Delete conversation'} title={confirming === c.id ? `${MOBILE ? 'Tap' : 'Click'} again to delete` : 'Delete'}
           onClick={e => { e.stopPropagation(); if (confirming !== c.id) { setConfirming(c.id); return; } setConfirming(null); remove(c.id); }}>{confirming === c.id ? 'Delete?' : <Trash2 size={14} />}</button>
       </div>)}
       {!convs.length && <small className="muted">No conversations yet.</small>}
@@ -160,17 +179,19 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
       onDragLeave={e => { if (e.currentTarget === e.target) setDragging(false); }}
       onDrop={e => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); }}>
       <div className="chat-head">
-        {!basic && <label>Agent <select value={agentId ?? ''} disabled={current !== null} onChange={e => setAgentId(e.target.value ? Number(e.target.value) : null)}>
+        <label>Agent <select value={agentId ?? ''} disabled={current !== null} onChange={e => setAgentId(e.target.value ? Number(e.target.value) : null)}>
           <option value="">None (general assistant)</option>
           {agents.map(a => <option key={a.id} value={a.id}>{a.name} — {a.role}</option>)}
-        </select></label>}
+        </select></label>
         <div className="chat-tools">
           <label className="check"><input type="checkbox" checked={useKb} onChange={e => setUseKb(e.target.checked)} /> Use knowledge base</label>
+          {CAN_WORK && <label className="check" title={folder ? `Atom can read ${folder}, and asks before it changes or runs anything. No web search while this is on.` : 'Choose a folder Atom may work in.'}><input type="checkbox" checked={useFolder} onChange={e => switchFolder(e.target.checked)} /> Use my folder</label>}
+          {CAN_CONTROL && <label className="check" title="For your next message: Atom sees your screen and can use the mouse and keyboard. It asks before each click or typing. No web search for that message."><input type="checkbox" checked={useComputer} onChange={e => setUseComputer(e.target.checked)} /> Use my computer</label>}
           {aloud && <label className="check"><input type="checkbox" checked={autoSpeak} onChange={e => { setAutoSpeak(e.target.checked); if (!e.target.checked) stopSpeaking(); }} /> Read replies aloud</label>}
         </div>
       </div>
       <div className="chat-scroll">
-        {!msgs.length && <div className="chat-empty"><h2>What are we working on?</h2><p>{basic ? 'Ask anything. Attach text files with the paperclip, or drop them here.' : 'Messages go to your configured AI providers. “Auto” tries them in your fallback order. Attach pictures and text files with the paperclip, paste, or drop them here.'}</p></div>}
+        {!msgs.length && <div className="chat-empty"><h2>What are we working on?</h2><p>Ask anything. Attach pictures or text files with the paperclip, or drop them here.</p></div>}
         {msgs.map(m => <div key={m.id} className={'bubble ' + m.role}>
           <div className="bubble-meta">{m.role === 'user' ? 'You' : speaker}{m.provider && <span> · {providerName(m.provider)}</span>}</div>
           {(m.content || !m.attachments?.length) && (m.role === 'assistant' ? <div className="bubble-body md"><ReplyText text={m.content} /></div> : <div className="bubble-body">{m.content}</div>)}
@@ -186,15 +207,12 @@ export default function Chat({ initialPrompt, onConsumed, onChanged, startAgent,
       </div>}
       {!!pending.length && <div className="att-pending">{pending.map((p, i) => <span key={i} className="att-chip">{p.preview ? <img src={p.preview} alt="" /> : <FileText size={14} />}<em>{p.name}</em><button type="button" aria-label={`Remove ${p.name}`} onClick={() => setPending(cur => cur.filter((_, j) => j !== i))}><X size={12} /></button></span>)}</div>}
       <form className="prompt-box chat-input" onSubmit={send}>
-        {basic ? (WEB ? <AtomPicker /> : <span className="mode-tag" title="Change in Settings">Basic</span>) : <select value={provider} onChange={e => setProvider(e.target.value)} aria-label="Provider">
-          <option value="auto">Auto (fallback)</option>
-          {PROVIDERS.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>}
+        {WEB ? <AtomPicker /> : <AtomModelSelect />}
         <input ref={fileInput} type="file" multiple hidden onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = ''; }} />
-        <button type="button" className="mic" aria-label="Attach files" title={basic ? 'Attach text files' : 'Attach pictures or text files'} disabled={busy} onClick={() => fileInput.current?.click()}><Paperclip size={16} /></button>
+        <button type="button" className="mic" aria-label="Attach files" title="Attach pictures or text files" disabled={busy} onClick={() => fileInput.current?.click()}><Paperclip size={16} /></button>
         <textarea rows={Math.min(6, text.split('\n').length)} value={text} onChange={e => setText(e.target.value)} onPaste={onPaste} aria-label="Message" title={MOBILE ? undefined : 'Enter sends. Shift+Enter starts a new line.'}
           onKeyDown={e => { if (isSendKey({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing }, MOBILE)) { e.preventDefault(); send(); } }} placeholder={recording ? `Listening… ${MOBILE ? 'tap' : 'click'} the mic to stop` : transcribing ? 'Transcribing…' : 'Ask anything, or type / for plug-ins…'} autoFocus />
-        <button type="button" className={'mic' + (recording ? ' rec' : '')} aria-label={recording ? 'Stop dictation' : 'Start dictation'} title="Dictate (uses the speech service in Settings → Voice)" disabled={busy || transcribing} onClick={toggleMic}>{recording ? <Square size={14} /> : <Mic size={16} />}</button>
+        <button type="button" className={'mic' + (recording ? ' rec' : '')} aria-label={recording ? 'Stop dictation' : 'Start dictation'} title="Dictate" disabled={busy || transcribing} onClick={toggleMic}>{recording ? <Square size={14} /> : <Mic size={16} />}</button>
         <button aria-label="Send" disabled={busy}><Send size={16} /></button>
       </form>
     </div>

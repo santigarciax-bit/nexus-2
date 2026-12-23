@@ -43,7 +43,7 @@ export default function Knowledge({ onChanged }: { onChanged: () => void }) {
         <button className="button-secondary" onClick={() => file.current?.click()}><Upload size={15} /> Import files</button>
         <button className="button-secondary" onClick={() => setForm({ id: null, title: '', content: '' })}><Plus size={15} /> New note</button>
         <input ref={file} type="file" multiple hidden accept=".txt,.md,.markdown,.csv,.json" onChange={e => importFiles(e.target.files)} /></div></div>
-    <p className="muted">Notes stay on this device. In chat, the most relevant notes are shared with the AI provider you use for that message — turn off “Use knowledge base” in a chat to prevent that.</p>
+    <p className="muted">Notes stay on this device. In chat, the most relevant notes are sent to Atom with your message — turn off “Use knowledge base” in a chat to prevent that.</p>
     {error && <div className="error-note">{error}</div>}
     {form && <form className="panel form-panel" onSubmit={save}>
       <input placeholder="Title" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} autoFocus />

@@ -33,12 +33,19 @@ impl Open {
     pub fn first(&self) -> bool {
         self.first
     }
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+}
+
+pub fn valid_id(id: &str) -> bool {
+    id.len() == 16 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// Opens an account's database, starting one if there is none. The first account starts from the
 /// data saved before there were accounts.
 pub fn open(dir: &Path, id: &str, key: &[u8], first: bool) -> CmdResult<(Open, Connection)> {
-    if id.len() != 16 || !id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+    if !valid_id(id) {
         return Err("That is not an account".into());
     }
     let key: [u8; 32] = key.try_into().map_err(|_| "The account key is damaged")?;

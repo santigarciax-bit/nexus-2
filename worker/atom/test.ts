@@ -1,11 +1,11 @@
 // Run: node --experimental-strip-types worker/atom/test.ts   (add --live to hit the real web)
 import assert from 'node:assert/strict';
 import { shouldSearch, parseDuckDuckGo, parseBing, parseDuckDuckGoLite, unwrapBing, toQuery, webSearch, clean } from './src/search.ts';
-import { sanitize, buildMessages, withSources, extractText } from './src/chat.ts';
+import { sanitize, buildMessages, withSources, extractText, searchText } from './src/chat.ts';
 import worker from './src/index.ts';
 import { ATOM_MODELS, pickModel, modelChain } from './src/models.ts';
 
-const BIGBANG = 'nvidia/nemotron-3-ultra-550b-a55b:free', RAPTOR = 'nvidia/nemotron-3.5-lightning:free', STEGO = 'google/gemma-4-31b-it:free', TREX = 'z-ai/glm-5.3:free', COMPY = 'liquid/lfm-3-1.7b:free';
+const RAPTOR = 'nvidia/nemotron-3.5-lightning:free', STEGO = 'google/gemma-4-31b-it:free', TREX = 'z-ai/glm-5.3:free', COMPY = 'liquid/lfm-3-1.7b:free';
 
 // shouldSearch
 assert.equal(shouldSearch('hi'), false);
@@ -95,18 +95,25 @@ assert.equal(extractText({ choices: [{ message: { content: 'b' } }] }), 'b');
 assert.equal(extractText({ choices: [{ message: { content: '<think>hmm</think>\nanswer' } }] }), 'answer');
 assert.equal(extractText({}), '');
 assert.equal(extractText({ response: 'cf' }), 'cf');
+// some models cite as 【1†L1-L3】: that becomes the [1] the app links; a mark without a number goes
+const reply = (content: string) => extractText({ choices: [{ message: { content } }] });
+assert.equal(reply('Spain won【1†L1-L3】.'), 'Spain won[1].');
+assert.equal(reply('the 2026 final【1】.'), 'the 2026 final[1].');
+assert.equal(reply('Both【2†source】【3†L4】 agree.'), 'Both[2][3] agree.');
+assert.equal(reply('Unknown【†L1-L3】.'), 'Unknown.');
+assert.equal(reply('【重要】 read this'), '【重要】 read this');
 
 // handler with a stubbed NVIDIA endpoint, search off then on (fetch stubbed for search too)
 const realFetch = globalThis.fetch;
-const seen: { url: string; auth: string | null; model: string; system: string }[] = [];
+const seen: { url: string; auth: string | null; model: string; system: string; last: any }[] = [];
 const failModels = new Set<string>();
 let upstreamStatus = 500;
 globalThis.fetch = (async (url: any, init: any) => {
   const u = String(url);
   if (u.startsWith('https://openrouter.ai/')) {
     const payload = JSON.parse(init.body);
-    seen.push({ url: u, auth: init.headers.Authorization, model: payload.model, system: payload.messages[0].content });
-    if (failModels.has(payload.model)) return new Response('{}', { status: upstreamStatus });
+    seen.push({ url: u, auth: init.headers.Authorization, model: payload.model, system: payload.messages[0].content, last: payload.messages.at(-1).content });
+    if (failModels.has(payload.model)) return new Response(JSON.stringify({ error: { message: 'upstream busy' } }), { status: upstreamStatus });
     const text = `echo:${payload.messages.length}:${payload.messages[0].content.includes('Web search results')}`;
     return new Response(JSON.stringify({ choices: [{ message: { content: text } }] }));
   }
@@ -131,13 +138,14 @@ assert.equal(j.searched, true);
 assert.match(j.choices[0].message.content, /echo:2:true/);
 assert.match(j.choices[0].message.content, /Sources:/);
 
-// model family: default is BigBang, the key is sent, the chosen model is used and named in the reply
+// model family: the key is sent, the chosen model is used and named in the reply. The default is BigBang, which runs
+// on Cloudflare, so here (no Cloudflare) its backup Raptor answers
 assert.equal(seen[0].url, 'https://openrouter.ai/api/v1/chat/completions');
 assert.equal(seen[0].auth, 'Bearer sk-test');
-assert.equal(seen[0].model, BIGBANG);
-assert.equal(j.model, 'Atom 1 BigBang');
+assert.equal(seen[0].model, RAPTOR);
+assert.equal(j.model, 'Atom 1 Raptor');
 seen.length = 0;
-for (const [asked, model, name] of [['t-rex', TREX, 'Atom 1 T-Rex'], ['Atom 1 Compy', COMPY, 'Atom 1 Compy'], ['no-such-model', BIGBANG, 'Atom 1 BigBang']]) {
+for (const [asked, model, name] of [['t-rex', TREX, 'Atom 1 T-Rex'], ['Atom 1 Compy', COMPY, 'Atom 1 Compy'], ['no-such-model', RAPTOR, 'Atom 1 Raptor']]) {
   r = await call({ model: asked, messages: [{ role: 'user', content: 'hi' }] });
   j = await r.json() as any;
   assert.equal(seen.at(-1)!.model, model, asked);
@@ -151,13 +159,35 @@ failModels.add(TREX);
 r = await call({ model: 't-rex', messages: [{ role: 'user', content: 'hi' }] });
 j = await r.json() as any;
 assert.equal(r.status, 200);
-assert.deepEqual(seen.map(s => s.model), [TREX, BIGBANG]);
-assert.equal(j.model, 'Atom 1 BigBang');
+assert.deepEqual(seen.map(s => s.model), [TREX, RAPTOR]);
+assert.equal(j.model, 'Atom 1 Raptor');
 failModels.clear();
 seen.length = 0;
 
+// a model that hangs is given up on sooner when it is the chosen one, so the backup starts earlier
+const waits: number[] = [], realTimeout = AbortSignal.timeout;
+AbortSignal.timeout = ms => { waits.push(ms); return realTimeout.call(AbortSignal, ms); };
+failModels.add(TREX);
+await call({ search: false, model: 't-rex', messages: [{ role: 'user', content: 'hi' }] });
+assert.deepEqual(waits, [25_000, 40_000]);
+AbortSignal.timeout = realTimeout;
+failModels.clear();
+seen.length = 0;
+
+// why a model gave no answer is logged, without anything that was asked
+const logged: string[] = [], realWarn = console.warn;
+console.warn = (...parts: unknown[]) => { logged.push(parts.join(' ')); };
+failModels.add(TREX);
+upstreamStatus = 429;
+await call({ search: false, model: 't-rex', messages: [{ role: 'user', content: 'my private question' }] });
+console.warn = realWarn;
+assert.equal(logged.length, 1);
+assert.match(logged[0], /z-ai\/glm-5\.3:free.*429.*upstream busy/);
+assert.doesNotMatch(logged[0], /private question/);
+failModels.clear(); upstreamStatus = 500; seen.length = 0;
+
 // every model failing: busy gives 429, bad key gives 502, no key gives 503
-for (const m of [TREX, BIGBANG, RAPTOR, STEGO]) failModels.add(m);
+for (const m of [TREX, RAPTOR, STEGO]) failModels.add(m);
 upstreamStatus = 429;
 r = await call({ model: 't-rex', messages: [{ role: 'user', content: 'hi' }] });
 assert.equal(r.status, 429);
@@ -174,27 +204,27 @@ assert.equal(noKey.status, 503);
 // Cloudflare's free pool is the backup when OpenRouter is capped, has a rejected key, or has no key at all
 const cfCalls: any[] = [];
 let cfBroken = false;
-const AI = { run: async (model: string, input: any) => { cfCalls.push({ model, name: input.messages[0].content.slice(0, 40) }); if (cfBroken) throw new Error('over the daily limit'); return { response: 'cf answer' }; } };
+const AI = { run: async (model: string, input: any) => { cfCalls.push({ model, name: input.messages[0].content.slice(0, 40), last: input.messages.at(-1).content }); if (cfBroken) throw new Error('over the daily limit'); return { response: 'cf answer' }; } };
 const cfEnv = { AI_API_KEY: 'sk-test', AI };
 const callCf = (e: any, body: unknown) => worker.fetch(new Request('https://x.test/v1/chat/completions', {
   method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://santigarciax-bit.github.io', 'CF-Connecting-IP': '5.5.5.5' }, body: JSON.stringify(body),
 }), e);
 
 seen.length = 0;
-for (const m of [TREX, BIGBANG, RAPTOR, STEGO]) failModels.add(m);
+for (const m of [TREX, RAPTOR, STEGO]) failModels.add(m);
 upstreamStatus = 429;
 r = await callCf(cfEnv, { model: 't-rex', messages: [{ role: 'user', content: 'hi' }] });
 j = await r.json() as any;
 assert.equal(r.status, 200);
 assert.equal(j.via, 'cloudflare');
-assert.equal(j.model, 'Atom 1 T-Rex');
+assert.equal(j.model, 'Atom 1 Comet');
 assert.equal(j.choices[0].message.content, 'cf answer');
-assert.equal(seen.length, 4);
-assert.match(cfCalls.at(-1).name, /Atom 1 T-Rex/);
+assert.deepEqual(seen.map(s => s.model), [TREX, RAPTOR]);
+assert.match(cfCalls.at(-1).name, /Atom 1 Comet/);
 
 seen.length = 0;
 upstreamStatus = 401;
-r = await callCf(cfEnv, { messages: [{ role: 'user', content: 'hi' }] });
+r = await callCf(cfEnv, { model: 't-rex', messages: [{ role: 'user', content: 'hi' }] });
 assert.equal(r.status, 200);
 assert.equal(seen.length, 1, 'a rejected key stops the OpenRouter attempts');
 assert.equal(((await r.json()) as any).via, 'cloudflare');
@@ -213,17 +243,145 @@ assert.equal(r.status, 429);
 cfBroken = false; failModels.clear(); upstreamStatus = 500; seen.length = 0;
 assert.equal(((await (await call({ messages: [{ role: 'user', content: 'hi' }] })).json()) as any).via, 'openrouter');
 
+// a name with its own model on Cloudflare uses it: when OpenRouter has none (Galaxy) or its free one is busy (Nebula)
+const GEMMA26 = 'google/gemma-4-26b-a4b-it:free', CF_GEMMA = '@cf/google/gemma-4-26b-a4b-it', CF_GALAXY = '@cf/meta/llama-4-scout-17b-16e-instruct';
+const ask = async (model: string) => (await (await callCf(cfEnv, { model, search: false, messages: [{ role: 'user', content: 'hi' }] })).json()) as any;
+seen.length = 0; cfCalls.length = 0;
+j = await ask('galaxy');
+assert.deepEqual([j.model, j.via], ['Atom 1 Galaxy', 'cloudflare']);
+assert.equal(seen.length, 0);
+assert.deepEqual(cfCalls.map(c => c.model), [CF_GALAXY]);
+
+failModels.add(GEMMA26); upstreamStatus = 429; cfCalls.length = 0;
+j = await ask('nebula');
+assert.deepEqual([j.model, j.via], ['Atom 1 Nebula', 'cloudflare']);
+assert.deepEqual(seen.map(s => s.model), [GEMMA26]);
+assert.deepEqual(cfCalls.map(c => c.model), [CF_GEMMA]);
+
+// its own model failing everywhere: the backups answer, under their own names
+cfBroken = true; seen.length = 0;
+j = await ask('nebula');
+assert.deepEqual([j.model, j.via], ['Atom 1 Raptor', 'openrouter']);
+assert.deepEqual(seen.map(s => s.model), [GEMMA26, RAPTOR]);
+cfBroken = false; failModels.clear(); upstreamStatus = 500; seen.length = 0;
+
+// the flagship runs on Cloudflare, so ordinary chats do not use up OpenRouter's daily requests
+seen.length = 0; cfCalls.length = 0;
+j = await ask('no-such-model');
+assert.deepEqual([j.model, j.via], ['Atom 1 BigBang', 'cloudflare']);
+assert.equal(seen.length, 0);
+assert.deepEqual(cfCalls.map(c => c.model), ['@cf/openai/gpt-oss-120b']);
+seen.length = 0;
+
+// pictures: only a model that can see them answers, and nothing is searched
+const PICTURE = 'data:image/png;base64,iVBORw0KGgo=';
+const PTERO = 'nvidia/nemotron-3.5-super-vl:free', SUPER = 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free';
+const image = (url: string) => ({ type: 'image_url', image_url: { url } });
+const picture = async (e: any, model: string, content: unknown[]) => {
+  const res = await worker.fetch(new Request('https://x.test/v1/chat/completions', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': `7.7.7.${++ipCounter}` },
+    body: JSON.stringify({ model, messages: [{ role: 'user', content }] }),
+  }), e);
+  return { status: res.status, body: (await res.json()) as any };
+};
+const asked = [{ type: 'text', text: 'what is the weather in this picture today' }, image(PICTURE)];
+const sent = [{ type: 'text', text: 'what is the weather in this picture today' }, image(PICTURE)];
+
+seen.length = 0; cfCalls.length = 0;
+let got = await picture(env, 'pterodactyl', asked);
+assert.deepEqual([got.status, got.body.model, got.body.searched], [200, 'Atom 1 Pterodactyl', false]);
+assert.deepEqual(seen.map(s => s.model), [PTERO]);
+assert.deepEqual(seen[0].last, sent);
+
+// BigBang cannot see: Nebula answers on Cloudflare, or Pterodactyl when there is no Cloudflare
+seen.length = 0;
+got = await picture(cfEnv, 'bigbang', asked);
+assert.deepEqual([got.body.model, got.body.via], ['Atom 1 Nebula', 'cloudflare']);
+assert.equal(seen.length, 0);
+assert.deepEqual(cfCalls.map(c => c.model), [CF_GEMMA]);
+assert.deepEqual(cfCalls[0].last, sent);
+got = await picture(env, 'bigbang', asked);
+assert.equal(got.body.model, 'Atom 1 Pterodactyl');
+
+// a picture with no words still gets an answer
+seen.length = 0;
+got = await picture(env, 'pterodactyl', [image(PICTURE)]);
+assert.equal(got.status, 200);
+assert.deepEqual(seen[0].last, [{ type: 'text', text: 'What is in this picture?' }, image(PICTURE)]);
+
+// anything that is not a picture sent in the message itself is refused, not skipped
+seen.length = 0;
+for (const bad of ['https://example.com/cat.png', 'data:text/html;base64,PGI+', 'data:image/png;base64,not base64!']) {
+  got = await picture(env, 'pterodactyl', [{ type: 'text', text: 'hi' }, image(bad)]);
+  assert.equal(got.status, 400, bad);
+}
+got = await picture(env, 'pterodactyl', [{ type: 'text', text: 'hi' }, ...Array(7).fill(image(PICTURE))]);
+assert.equal(got.status, 400);
+got = await picture(env, 'pterodactyl', [image('data:image/jpeg;base64,' + 'A'.repeat(17_000_000))]);
+assert.match(got.body.error.message, /too big/);
+assert.equal(seen.length, 0);
+
+// every seeing model failing: an error, never an answer from a model that cannot see the picture
+for (const m of [PTERO, SUPER, GEMMA26]) failModels.add(m);
+upstreamStatus = 429; cfBroken = true; seen.length = 0; cfCalls.length = 0;
+got = await picture(cfEnv, 'bigbang', asked);
+assert.equal(got.status, 429);
+assert.deepEqual(seen.map(s => s.model), [PTERO, SUPER]);
+assert.deepEqual(cfCalls.map(c => c.model), [CF_GEMMA]);
+cfBroken = false; failModels.clear(); upstreamStatus = 500; seen.length = 0;
+
+// only Atom models ever answer: with everything else failing, each try is one of the family's own
+const family = new Set(ATOM_MODELS.flatMap(m => [m.model, m.cloudflare]));
+failModels.add(TREX); upstreamStatus = 429; cfBroken = true; seen.length = 0; cfCalls.length = 0;
+for (const m of [RAPTOR, STEGO]) failModels.add(m);
+assert.equal((await callCf(cfEnv, { model: 't-rex', search: false, messages: [{ role: 'user', content: 'hi' }] })).status, 429);
+assert.deepEqual(cfCalls.map(c => c.model), ['@cf/zai-org/glm-4.7-flash', CF_GALAXY, CF_GEMMA]);
+assert.ok([...seen.map(s => s.model), ...cfCalls.map(c => c.model)].every(m => family.has(m)));
+cfBroken = false; failModels.clear(); upstreamStatus = 500; seen.length = 0;
+
+// Atom is the app's only AI, so attached files and long instructions have to fit
+const long = 'x'.repeat(40_000), rules = 'y'.repeat(12_000);
+const fit = sanitize([{ role: 'system', content: rules }, { role: 'user', content: 'z'.repeat(9000) }, { role: 'assistant', content: 'ok' }, { role: 'user', content: long }]);
+assert.equal(fit.turns.at(-1)!.content.length, 40_000);
+assert.equal(fit.turns[0].content.length, 6000);
+assert.equal(fit.clientSystem.length, 12_000);
+
+// what is inside an attached file is never sent to a search engine, and a long question is cut for searching
+assert.equal(searchText('what changed today?\n\n[Attached file: a.txt]\nsecret numbers\n[End of file]'), 'what changed today?');
+assert.equal(searchText('q '.repeat(900)).length, 400);
+
+// speech to words, with Atom's own transcriber
+const heard: any[] = [];
+const voiceEnv = { AI: { run: async (model: string, input: any) => { heard.push({ model, input }); return { text: ' hello there ' }; } } };
+const transcribe = (e: any, body: unknown, ip = '8.8.8.8') => worker.fetch(new Request('https://x.test/v1/audio/transcriptions', {
+  method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://santigarciax-bit.github.io', 'CF-Connecting-IP': ip }, body: JSON.stringify(body),
+}), e);
+let spoken = await transcribe(voiceEnv, { audio: 'UklGRg==' });
+assert.equal(spoken.status, 200);
+assert.equal(spoken.headers.get('Access-Control-Allow-Origin'), 'https://santigarciax-bit.github.io');
+assert.deepEqual(await spoken.json(), { text: 'hello there' });
+assert.deepEqual(heard, [{ model: '@cf/openai/whisper-large-v3-turbo', input: { audio: 'UklGRg==' } }]);
+for (const bad of [{}, { audio: 'not base64!' }, { audio: 'A'.repeat(5_000_000) }]) assert.equal((await transcribe(voiceEnv, bad)).status, 400);
+assert.equal((await transcribe({}, { audio: 'UklGRg==' })).status, 503);
+assert.equal((await transcribe({ AI: { run: async () => { throw new Error('daily limit'); } } }, { audio: 'UklGRg==' })).status, 502);
+assert.equal(heard.length, 1);
+let voiceLast = 0;
+for (let i = 0; i < 22; i++) voiceLast = (await transcribe(voiceEnv, { audio: 'UklGRg==' }, '8.8.4.4')).status;
+assert.equal(voiceLast, 429);
+// talking does not use up the chat limit
+assert.equal((await call({ messages: [{ role: 'user', content: 'hi' }] }, { 'CF-Connecting-IP': '8.8.4.4' })).status, 200);
+
 // the family list
 const listed = await (await worker.fetch(new Request('https://x.test/v1/models'), env)).json() as any;
 assert.equal(listed.models.length, 11);
 assert.equal(new Set(listed.models.map((m: any) => m.id)).size, 11);
 assert.ok(listed.models.every((m: any) => m.name.startsWith('Atom 1 ') && m.blurb));
 assert.equal(listed.models[0].id, 'bigbang');
-assert.ok(ATOM_MODELS.every(m => m.model.endsWith(':free')), 'every Atom model must be a free one');
+assert.ok(ATOM_MODELS.every(m => (m.model ? m.model.endsWith(':free') : m.cloudflare?.startsWith('@cf/'))), 'every Atom model runs on something free');
 assert.equal(pickModel('  ATOM 1 t-rex ').id, 't-rex');
 assert.equal(pickModel(undefined).id, 'bigbang');
-assert.deepEqual(modelChain(pickModel('raptor')).map(m => m.id), ['raptor', 'bigbang', 'stegosaurus']);
-assert.deepEqual(modelChain(pickModel('bigbang')).map(m => m.id), ['bigbang', 'raptor', 'stegosaurus']);
+assert.deepEqual(modelChain(pickModel('raptor')).map(m => m.id), ['raptor', 'comet', 'galaxy', 'stegosaurus']);
+assert.deepEqual(modelChain(pickModel('bigbang')).map(m => m.id), ['bigbang', 'raptor', 'comet', 'galaxy', 'stegosaurus']);
 
 r = await call({ messages: [] });
 assert.equal(r.status, 400);

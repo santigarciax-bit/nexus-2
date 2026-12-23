@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Mic, Play, Plus, Square, Trash2 } from 'lucide-react';
 import { api, errText } from './api';
+import { WEB } from './platform';
 import { askConfirm } from './confirm';
 import { allPersonas, getSelected, loadCustom, personaVoice, saveCustom, setSelected, styleOf, type Persona } from './personas';
 import { findVoice, listenOnce, listVoices, loadTts, setTtsErrorHandler, speakAsync, stopSpeaking } from './voice';
@@ -33,15 +34,11 @@ export default function VoiceMode({ onChanged }: { onChanged: () => void }) {
   voiceRef.current = voice;
 
   useEffect(() => {
-    Promise.all([api.keyStatus(), api.getSettings()]).then(([k, s]) => {
-      const source = s.stt_source ?? 'nexai';
-      const browserMode = source === 'browser';
+    // The browser's own recogniser where the person chose it and it exists; otherwise Atom turns the recording into words.
+    api.getSettings().then(s => {
+      const browserMode = WEB && s.stt_source === 'browser' && recognizerClass() !== null;
       setUseBrowserStt(browserMode); useBrowserSttRef.current = browserMode;
-      if (browserMode) {
-        setReady(recognizerClass() !== null);
-      } else {
-        setReady(!!(k as Record<string, boolean>)[source] && (source !== 'nexai' || !!s.cloud_url));
-      }
+      setReady(true);
     }).catch(() => setReady(false));
     loadTts(); setTtsErrorHandler(setError);
     const load = () => setVoices(listVoices());
@@ -60,7 +57,7 @@ export default function VoiceMode({ onChanged }: { onChanged: () => void }) {
         setPhase('listening');
         let text = '';
         if (useBrowserSttRef.current) {
-          // Browser speech recognition (no key, works in Basic mode).
+          // Browser speech recognition.
           const Rec = recognizerClass();
           if (!Rec) { setError('Speech recognition is not available in this browser. Try Chrome, Edge, or Safari.'); break; }
           const h = startHearing(Rec, navigator.language, interim => { if (interim) setLog(l => { const last = l[l.length - 1]; return last?.who === 'you-interim' ? [...l.slice(0, -1), { who: 'you-interim' as const, text: interim }] : [...l, { who: 'you-interim' as const, text: interim }]; }); });
@@ -85,7 +82,7 @@ export default function VoiceMode({ onChanged }: { onChanged: () => void }) {
         }
         setLog(l => [...l.filter(m => m.who !== ('you-interim' as any)), { who: 'you', text }]);
         setPhase('thinking');
-        const r = await api.send(conv.current, text, 'auto', null, true, true, styleOf(personaRef.current));
+        const r = await api.send(conv.current, text, null, true, true, styleOf(personaRef.current));
         conv.current = r.conversation_id;
         onChanged();
         setLog(l => [...l, { who: 'ai', text: r.message.content }]);
@@ -122,9 +119,9 @@ export default function VoiceMode({ onChanged }: { onChanged: () => void }) {
 
   return <div className="page voice-page">
     <h1 className="page-title">Voice</h1>
-    <p className="muted">Talk naturally. It listens until you pause, answers out loud, then listens again. Your speech is sent to the service chosen in Settings → Voice to be transcribed.</p>
-    {ready === false && <div className="error-note">{useBrowserStt ? 'Speech recognition is not available in this browser. Try Chrome, Edge, or Safari. On iPhone and iPad, open in Safari (not from the Home Screen icon).' : 'Voice conversation needs a speech recognition service. Connect NexAi Cloud, or choose OpenRouter or Cloud 2/3 in Settings → Voice.'}</div>}
-    {useBrowserStt && ready && <div className="info-note">Basic voice: your speech is sent to your browser's speech service (Google in Chrome, Apple in Safari). Replies are spoken aloud using your device's voices.</div>}
+    <p className="muted">Talk naturally. It listens until you pause, answers out loud, then listens again. Atom answers.</p>
+    {ready === false && <div className="error-note">Voice mode could not start. Reload the page and try again.</div>}
+    <div className="info-note">{useBrowserStt ? 'Your speech is sent to your browser’s speech service (Google in Chrome, Apple in Safari) to be turned into words.' : 'Your recording is sent to Atom’s service to be turned into words.'}</div>
     {error && <div className="error-note">{error}</div>}
     <div className="orb-wrap">
       <button className={'orb ' + phase} style={{ transform: `scale(${1 + level * 0.35})` }} onClick={orb} disabled={ready === false} aria-label={LABEL[phase]}>

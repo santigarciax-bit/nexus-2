@@ -1,16 +1,5 @@
-/** What the dashboard says about whether chat will work. Basic mode needs a sign-in, not keys. */
-export function systemStatus(mode: string, signedIn: boolean | null, connected: number, web = false, webModel = 'Free AI (pollinations.ai)') {
-  if (mode === 'basic') {
-    if (web) return { ready: true, pill: `${webModel} · Ready`, core: 'Online' };
-    if (signedIn === null) return { ready: false, pill: 'Basic mode', core: 'Checking…' };
-    return signedIn
-      ? { ready: true, pill: 'Basic mode · signed in', core: 'Online' }
-      : { ready: false, pill: 'Basic mode · sign in needed', core: 'Sign in needed' };
-  }
-  return connected
-    ? { ready: true, pill: `${connected} provider${connected > 1 ? 's' : ''} connected`, core: 'Online' }
-    : { ready: false, pill: 'No providers connected', core: 'Needs a key' };
-}
+/** What the dashboard says about chat: Atom needs no key and no mode, so there is nothing to set up. */
+export const STATUS = { ready: true, pill: 'Atom 1 · Ready', core: 'Online' };
 
 /** What Settings says after an address is saved. A saved key never moves with an address to another site. */
 export function addressNote(label: string, keyRemoved: boolean) {

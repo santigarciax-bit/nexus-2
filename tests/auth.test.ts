@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAccount, hasAccount, resetPassword, signIn, type Store } from '../src/auth.ts';
+import { createAccount, hasAccount, listAccounts, removeAccount, resetPassword, signIn, type Store } from '../src/auth.ts';
 
 function memory(): Store & { all(): string } {
   const m = new Map<string, string>();
@@ -101,4 +101,25 @@ test('the session carries the 32-byte data key, the same after sign-in and reset
   assert.ok(again.ok && reset.ok);
   assert.deepEqual(again.session.raw, ada.session.raw);
   assert.deepEqual(reset.session.raw, ada.session.raw);
+});
+
+test('the admin list shows names and who came first, and nothing secret', async () => {
+  const store = memory();
+  await createAccount(store, 'Ada', 'correct horse');
+  await createAccount(store, 'Bob', 'let me in please');
+  const list = listAccounts(store);
+  assert.deepEqual(list.map(a => [a.name, a.first]), [['Ada', true], ['Bob', false]]);
+  assert.deepEqual(Object.keys(list[0]).sort(), ['first', 'id', 'name']);
+});
+
+test('removing an account takes its sign-in away, but never the first account', async () => {
+  const store = memory();
+  await createAccount(store, 'Ada', 'correct horse');
+  await createAccount(store, 'Bob', 'let me in please');
+  const [ada, bob] = listAccounts(store);
+  await removeAccount(store, bob.id);
+  await removeAccount(store, ada.id);
+  assert.deepEqual(listAccounts(store).map(a => a.name), ['Ada']);
+  assert.equal((await signIn(store, 'Bob', 'let me in please')).ok, false);
+  assert.equal((await signIn(store, 'Ada', 'correct horse')).ok, true);
 });
