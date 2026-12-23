@@ -69,14 +69,13 @@ code,pre{font-family:Consolas,'DM Mono',monospace;background:#0b0e16;border:1px 
 <tr><td>Linux x86_64 (Debian, Ubuntu, Fedora…)</td><td><a class="btn" href="https://github.com/santigarciax-bit/nexus-2/releases/latest">Get the latest version</a></td></tr>
 <tr><td>Linux arm64 / Raspberry Pi OS (64-bit)</td><td><a class="btn" href="https://github.com/santigarciax-bit/nexus-2/releases/latest">Get the latest version</a></td></tr></table>
 <p class="note"><b>macOS says “damaged”?</b> It isn't — the app just isn't notarized by Apple. Drag it to Applications, run <code>xattr -cr "/Applications/N.E.X.U.S. 2.0.app"</code> in Terminal, then open it (or right-click → Open).</p><p class="note">The apps are not code-signed yet. Windows may show SmartScreen: choose “More info → Run anyway”. On macOS, right-click the app and choose Open the first time. 32-bit Raspberry Pi OS is not supported.</p></div></section>
-<section id="phones"><div class="wrap"><h2>Phones and tablets</h2><p class="lead">N.E.X.U.S. for Android, iPhone and iPad. These are early builds, so far tried only on virtual devices.</p>
-<p><a class="btn" href="./app/">Open Nexus Pocket (web app)</a> <span class="also">Add it to your iPhone Home Screen; no Apple signing needed.</span></p>
+<section id="phones"><div class="wrap"><h2>Phones and tablets</h2><p class="lead">N.E.X.U.S. for Android, and in the browser on iPhone and iPad. The Android app is an early build, so far tried only on virtual devices.</p>
+<p><a class="btn" href="./app/">Open Nexus Pocket (web app)</a> <span class="also">On iPhone and iPad, open it in Safari and add it to your Home Screen.</span></p>
 <table id="phones-tbl"><tr><th>System</th><th>Download</th></tr>
 <tr><td>Android 7 or newer (phones and tablets)</td><td><a class="btn" href="https://github.com/santigarciax-bit/nexus-2/releases/download/phones/NEXUS-android.apk">Download APK</a></td></tr>
-<tr><td>iPhone and iPad (iOS or iPadOS 15 or newer)</td><td><a class="btn" href="https://github.com/santigarciax-bit/nexus-2/releases/download/phones/NEXUS-ios-unsigned.ipa">Download IPA</a><a class="also" href="https://github.com/santigarciax-bit/nexus-2/releases/download/phones/NEXUS-ios-device-unsigned.app.zip">.app (zip)</a></td></tr></table>
+</table>
 <p class="note"><b>Android:</b> open the downloaded file and allow your browser to install it when asked. This build is signed with a test key, so you have to uninstall it before installing a newer one, which deletes its saved chats and keys.</p>
-<p class="note"><b>iPhone and iPad:</b> Apple only runs signed apps, and this one is not signed. Sign it with your own Apple ID on a computer, using Xcode or a sideloading tool. With a free Apple ID it stops opening after 7 days until you sign it again.</p>
-<p class="note">On phones you add your own AI key under <b>Settings</b> (there is no Basic mode). There are no in-app updates and no Google or one-click GitHub sign-in, and Android cannot save pictures out of the app yet.</p></div></section>
+<p class="note">On phones, Atom 1 answers with no key needed. There are no in-app updates and no Google or one-click GitHub sign-in, and Android cannot save pictures out of the app yet.</p></div></section>
 <section id="setup"><div class="wrap"><h2>Get started in a minute</h2><p class="lead">Two ways to use it. Start with Basic; no keys needed.</p>
 <ol><li>Install and open the app.</li><li><b>Basic:</b> go to <b>Settings → Basic</b>, press <b>Sign in</b> and log in (or create an account). Your questions are answered through <a href="https://project-nexus-ai.base44.app">project-nexus-ai.base44.app</a>.</li><li><b>Advanced:</b> prefer your own models? Choose <b>Settings → Advanced</b> and add an API key, for example a free one from <a href="https://openrouter.ai/keys">openrouter.ai/keys</a>.</li></ol>
 <p><b>Linux / Raspberry Pi:</b></p><pre>cd ~/Downloads
@@ -140,7 +139,7 @@ function render(rel){
     cta.innerHTML='<a class="btn" href="'+PHONES+'NEXUS-android.apk">Download for Android<small>Phones and tablets, Android 7 or newer</small></a>';
     sub.innerHTML='<a href="#phones">How to install it</a>';
   } else if(os==='ios'){
-    cta.innerHTML='<a class="btn" href="#phones">Get it for iPhone and iPad<small>You sign it with your own Apple ID</small></a>';
+    cta.innerHTML='<a class="btn" href="./app/">Open on iPhone and iPad<small>Runs in Safari; add it to your Home Screen</small></a>';
     sub.textContent='';
   } else { cta.innerHTML='<a class="btn" href="#download">See downloads</a>'; }
   // Rebuild the table with the newest links

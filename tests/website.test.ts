@@ -28,16 +28,16 @@ test('an Android visitor gets a button that downloads the app', async () => {
   assert.match(button, new RegExp(`href="${RELEASE}NEXUS-android\\.apk"`));
 });
 
-test('an iPhone visitor is sent to the signing instructions, not straight to an unsigned file', async () => {
+test('an iPhone visitor is sent to the web app, with no iOS file to download', async () => {
   const { button } = await visit('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148', 'iPhone', 5);
-  assert.match(button, /href="#phones"/);
+  assert.match(button, /href="\.\/app\/"/);
   assert.match(button, /iPhone and iPad/);
   assert.doesNotMatch(button, /\.ipa/);
 });
 
-test('an iPad that calls itself a Mac is still offered the iPad app', async () => {
+test('an iPad that calls itself a Mac is still sent to the web app', async () => {
   const { button, note } = await visit('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/18.0 Safari/605.1.15', 'MacIntel', 5);
-  assert.match(button, /href="#phones"/);
+  assert.match(button, /href="\.\/app\/"/);
   assert.doesNotMatch(button + note, /Apple Silicon/);
 });
 
@@ -46,9 +46,13 @@ test('a Mac is still offered the Mac downloads', async () => {
   assert.match(button, /Apple Silicon/);
 });
 
+test('the page offers no iPhone or iPad file', () => {
+  assert.doesNotMatch(page, /NEXUS-ios|\.ipa/);
+});
+
 test('the phone downloads are listed outside the table that gets rebuilt with desktop files', () => {
   const desktopTable = page.match(/<table id="tbl">[\s\S]*?<\/table>/)![0];
-  for (const file of ['NEXUS-android.apk', 'NEXUS-ios-unsigned.ipa', 'NEXUS-ios-device-unsigned.app.zip']) {
+  for (const file of ['NEXUS-android.apk']) {
     assert.ok(page.includes(`href="${RELEASE}${file}"`), `no link to ${file}`);
     assert.ok(!desktopTable.includes(file), `${file} would be wiped when the table is rebuilt`);
   }
