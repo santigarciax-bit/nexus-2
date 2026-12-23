@@ -63,3 +63,8 @@ test('every file the website links to is one the phone build makes', () => {
   assert.ok(linked.length > 0, 'no phone links on the page');
   for (const file of linked) assert.ok(workflow.includes(`out/${file}`), `the build does not make ${file}`);
 });
+
+test('the top of the page links to the web app, for any device', () => {
+  const html = readFileSync('docs/index.html', 'utf8');
+  assert.match(html, /<header[\s\S]*href="\.\/app\/"[\s\S]*<\/header>/);
+});
