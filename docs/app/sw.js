@@ -1,4 +1,4 @@
-const CACHE = 'nexus-web-v1';
+const CACHE = 'nexus-web-v2';
 const KEEP = /^nexus-web-/;
 
 self.addEventListener('install', e => {
@@ -19,7 +19,7 @@ self.addEventListener('fetch', e => {
   // Only cache same-origin app resources; pass API calls through.
   if (url.origin !== self.location.origin) return;
   e.respondWith(
-    fetch(e.request).then(r => {
+    fetch(e.request, { cache: 'no-cache' }).then(r => {
       if (r.ok) { const c = r.clone(); caches.open(CACHE).then(cache => cache.put(e.request, c)); }
       return r;
     }).catch(() => caches.match(e.request))
