@@ -22,7 +22,7 @@ export default defineConfig({
   build: {
     outDir: 'docs/app',
     emptyOutDir: true,
-    target: 'es2022',
+    target: 'es2019',
   },
   envPrefix: 'VITE_WEB_',
   server: { port: 1421 },

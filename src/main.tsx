@@ -13,7 +13,11 @@ import { autoUpdate } from './autoUpdate';
 import { MOBILE } from './device';
 import { WEB } from './platform';
 
-if (MOBILE || (WEB && window.innerWidth < 900)) document.documentElement.classList.add('mobile');
+// Small screens get the compact layout: phones and tablets always, and any window narrower than 900 px
+// (small laptops, a half-width window), following the window as it is resized.
+const compact = () => document.documentElement.classList.toggle('mobile', MOBILE || window.innerWidth < 900);
+compact();
+window.addEventListener('resize', compact);
 
 // Custom personas saved before there were accounts move into the first one.
 async function takePersonas(own: Awaited<ReturnType<typeof accountPrefs>>) {

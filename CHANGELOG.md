@@ -2,10 +2,17 @@
 
 Add a section here for every release. The release workflow copies it to the GitHub release, and the website shows it under "What's new".
 
-## Unreleased
+## v0.1.9 — 2026-12-23
 
 ### New
-- Builds for Android (`.apk`) and iPhone/iPad (`.app`), with a layout for small screens. Phones use your own API keys; Basic mode stays on computers.
+- Atom 1 BigBang is the one built-in AI, with web search and no key needed.
+- Sign in with an account that stays on your device.
+- Builds for Android (`.apk`) and a web app that installs from the browser on phones and tablets. Small screens get a compact layout with bigger touch targets.
+- The window can be made much smaller, so it fits small laptops and half-screen layouts.
+
+### Fixed
+- The web app's install icons were missing; Android can now offer to install it.
+- The web app turns to any orientation and starts on older phones and tablets.
 
 ## v0.1.8 — 2026-12-13
 
