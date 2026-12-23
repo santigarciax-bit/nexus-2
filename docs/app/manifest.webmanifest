@@ -5,7 +5,7 @@
   "start_url": "/nexus-2/app/",
   "scope": "/nexus-2/app/",
   "display": "standalone",
-  "orientation": "portrait-primary",
+  "orientation": "any",
   "background_color": "#080b12",
   "theme_color": "#080b12",
   "icons": [
