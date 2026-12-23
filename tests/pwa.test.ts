@@ -20,3 +20,14 @@ test('the manifest opens full screen inside its own folder, with a maskable icon
   assert.ok(manifest.start_url.startsWith(manifest.scope));
   assert.ok(manifest.icons.some((i: { purpose: string }) => i.purpose === 'maskable'));
 });
+
+test('tablets can turn the app any way: the manifest does not lock it to portrait', () => {
+  assert.equal(manifest.orientation, 'any');
+});
+
+test('the small controls get 44 px touch targets on phones and tablets', () => {
+  const css = readFileSync('src/style.css', 'utf8');
+  for (const rule of ['html.mobile .menu-btn', 'html.mobile .prompt-box button', 'html.mobile .suggestions button'])
+    assert.ok(css.includes(rule), `${rule} has no touch-size rule`);
+  assert.ok(css.includes('min-height:44px'));
+});

@@ -177,6 +177,12 @@ html.mobile .chat-head select{min-width:0;max-width:100%}
 /* Tall boxes (Feedback) scroll inside themselves. */
 html.mobile .modal{max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto}
 html.mobile .modal>*{flex-shrink:0}
+/* Fingers need bigger targets than a mouse: tablets and phones get 44 px minimums on the small controls. */
+html.mobile .menu-btn,html.mobile .topbar .icon-btn{min-width:44px;min-height:44px}
+html.mobile .prompt-box button{min-width:44px;min-height:44px;display:grid;place-items:center}
+html.mobile .prompt-box input{min-height:44px}
+html.mobile .suggestions button{min-height:40px;padding:0 14px}
+html.mobile .connect-link,html.mobile .panel-link{min-height:44px;display:inline-flex;align-items:center}
 /* Phones on their side: keep clear of the notch and rounded corners. */
 html.mobile .topbar{padding-right:max(24px,env(safe-area-inset-right));padding-left:24px}
 html.mobile .content{padding-right:max(24px,env(safe-area-inset-right))}
